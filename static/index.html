@@ -50,7 +50,7 @@
       </div>
     </header>
 
-    <!-- Mode Switcher: AI Assistant / Team Chat -->
+    <!-- Mode Switcher: AI Assistant / Team Chat / Flight Test -->
     <div class="mode-tabs" role="tablist" aria-label="Uygulama Bölümleri">
       <button id="tabAiBtn" class="mode-tab active" type="button" role="tab" aria-selected="true" data-tab="ai">
         Şartname AI
@@ -59,6 +59,9 @@
         Team Chat
         <span id="teamUnreadBadge" class="unread-badge hidden"></span>
       </button>
+      <button id="tabGameBtn" class="mode-tab" type="button" role="tab" aria-selected="false" data-tab="game">
+        Uçuş Testi
+      </button>
     </div>
 
     <!-- AI Assistant View -->
@@ -66,9 +69,9 @@
       <!-- Quick Action Bar -->
       <nav class="quick-actions" aria-label="Hızlı Aksiyonlar">
         <button class="action-card" data-action="summary" type="button">Genel Özet</button>
-        <button class="action-card" data-action="teach" type="button">Bana Öğret</button>
+        <button class="action-card" data-action="teach" type="button">Beni Bilgilendir</button>
         <button id="knowledgeActionBtn" class="action-card" data-action="knowledge" type="button">
-          <span>Bilgi Öğret</span>
+          <span>AI'ya Öğret</span>
           <span id="knowledgeCountBadge" class="action-count hidden"></span>
         </button>
         <button class="action-card" data-action="scoring" type="button">Puanlama ve Cezalar</button>
@@ -196,15 +199,83 @@
         </div>
       </section>
     </div>
+
+    <!-- AVES Flight Test Game View ("Uçuş Testi") -->
+    <div id="gameView" class="view-pane hidden">
+      <section class="game-shell">
+        <div class="game-hud" aria-label="Uçuş Göstergeleri">
+          <div class="hud-stat">
+            <span class="hud-label">Skor</span>
+            <strong id="hudScore" class="hud-value">0</strong>
+          </div>
+          <div class="hud-stat">
+            <span class="hud-label">Kilitlenme</span>
+            <strong id="hudLocks" class="hud-value">0</strong>
+          </div>
+          <div class="hud-stat">
+            <span class="hud-label">Gövde</span>
+            <strong id="hudHull" class="hud-value">100%</strong>
+          </div>
+          <div class="hud-stat">
+            <span class="hud-label">En Yüksek</span>
+            <strong id="hudBest" class="hud-value">0</strong>
+          </div>
+        </div>
+
+        <div id="gameCanvasWrap" class="game-canvas-wrap">
+          <canvas id="flightCanvas" class="flight-canvas"></canvas>
+
+          <!-- Start Overlay -->
+          <div id="gameStartOverlay" class="game-overlay">
+            <div class="game-overlay-card">
+              <div class="welcome-pill">AVES SAVAŞAN İHA</div>
+              <h2>Uçuş Testi</h2>
+              <p class="game-hint">
+                Parmağınla sürükle veya fare / ok tuşlarıyla yönlendir. Rakip İHA'lara kilitlen, kırmızı hava savunma bölgelerinden kaçın.
+              </p>
+              <div class="game-legend">
+                <div class="legend-item"><span class="legend-dot lock"></span> Kilitlenme: +500</div>
+                <div class="legend-item"><span class="legend-dot qr"></span> QR Hedef: +300</div>
+                <div class="legend-item"><span class="legend-dot danger"></span> Kırmızı Bölge: Hasar</div>
+              </div>
+              <button id="gameStartBtn" type="button" class="auth-submit-btn">Uçuşu Başlat</button>
+            </div>
+          </div>
+
+          <!-- Game Over Overlay -->
+          <div id="gameOverOverlay" class="game-overlay hidden">
+            <div class="game-overlay-card">
+              <div class="welcome-pill">GÖREV TAMAMLANDI</div>
+              <h2>Uçuş Sonlandı</h2>
+              <div class="gameover-stats">
+                <div class="go-stat">
+                  <span>Skor</span>
+                  <strong id="goScore">0</strong>
+                </div>
+                <div class="go-stat">
+                  <span>Kilitlenme</span>
+                  <strong id="goLocks">0</strong>
+                </div>
+                <div class="go-stat">
+                  <span>En Yüksek</span>
+                  <strong id="goBest">0</strong>
+                </div>
+              </div>
+              <button id="gameRestartBtn" type="button" class="auth-submit-btn">Tekrar Uç</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
   </div>
 
-  <!-- Team Knowledge Base ("Bilgi Öğret") Sheet -->
+  <!-- Team Knowledge Base ("AI'ya Öğret") Sheet -->
   <div id="knowledgeModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="knowledgeModalTitle">
     <div class="modal-sheet">
       <div class="modal-header">
         <div>
-          <h3 id="knowledgeModalTitle">Yapay Zekaya Bilgi Öğret</h3>
-          <span class="modal-subtitle">Şartnamede olmayan ekip kuralları, mail grubu güncellemeleri ve saha notları</span>
+          <h3 id="knowledgeModalTitle">AI'ya Öğret</h3>
+          <span class="modal-subtitle">Şartnamede olmayan ekip kuralları ve saha notları</span>
         </div>
         <button id="closeKnowledgeModal" class="modal-close" type="button" aria-label="Kapat">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -267,5 +338,6 @@
 
   <script src="/static/app.js"></script>
   <script src="/static/team_chat.js"></script>
+  <script src="/static/game.js"></script>
 </body>
 </html>

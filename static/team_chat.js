@@ -21,8 +21,10 @@
   // Tab & View Elements
   const tabAiBtn = document.getElementById("tabAiBtn");
   const tabTeamBtn = document.getElementById("tabTeamBtn");
+  const tabGameBtn = document.getElementById("tabGameBtn");
   const aiView = document.getElementById("aiView");
   const teamView = document.getElementById("teamView");
+  const gameView = document.getElementById("gameView");
   const teamUnreadBadge = document.getElementById("teamUnreadBadge");
 
   // Auth Elements (Username + Password only)
@@ -86,14 +88,24 @@
 
   function switchTab(tab) {
     teamState.activeTab = tab;
+    const isAi = tab === "ai";
     const isTeam = tab === "team";
-    tabAiBtn.classList.toggle("active", !isTeam);
-    tabAiBtn.setAttribute("aria-selected", String(!isTeam));
+    const isGame = tab === "game";
+
+    tabAiBtn.classList.toggle("active", isAi);
+    tabAiBtn.setAttribute("aria-selected", String(isAi));
     tabTeamBtn.classList.toggle("active", isTeam);
     tabTeamBtn.setAttribute("aria-selected", String(isTeam));
+    if (tabGameBtn) {
+      tabGameBtn.classList.toggle("active", isGame);
+      tabGameBtn.setAttribute("aria-selected", String(isGame));
+    }
 
-    aiView.classList.toggle("hidden", isTeam);
+    aiView.classList.toggle("hidden", !isAi);
     teamView.classList.toggle("hidden", !isTeam);
+    if (gameView) {
+      gameView.classList.toggle("hidden", !isGame);
+    }
 
     if (isTeam) {
       teamState.unreadCount = 0;
@@ -102,10 +114,15 @@
         scrollToBottom();
       }
     }
+
+    window.dispatchEvent(new CustomEvent("aves:tab-change", { detail: { tab } }));
   }
 
   tabAiBtn.addEventListener("click", () => switchTab("ai"));
   tabTeamBtn.addEventListener("click", () => switchTab("team"));
+  if (tabGameBtn) {
+    tabGameBtn.addEventListener("click", () => switchTab("game"));
+  }
 
   function showAuthError(msg) {
     authErrorBox.textContent = msg;

@@ -451,7 +451,7 @@
 
     enterTeachMode(topicIndex);
     const topicTitle = state.topics[topicIndex]?.title || `Modül ${topicIndex + 1}`;
-    appendMessage("user", `Bana Öğret: ${topicTitle}`);
+    appendMessage("user", `Beni Bilgilendir: ${topicTitle}`);
 
     setBusy(true);
     const typing = appendTypingIndicator();

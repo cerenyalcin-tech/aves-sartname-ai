@@ -1,10 +1,11 @@
-const CACHE_NAME = "aves-v7";
+const CACHE_NAME = "aves-v8";
 const STATIC_ASSETS = [
   "/",
   "/manifest.json",
   "/static/style.css",
   "/static/app.js",
   "/static/team_chat.js",
+  "/static/game.js",
   "/static/logo.svg",
   "/static/icon-192.png",
   "/static/icon-512.png",
