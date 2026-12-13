@@ -747,7 +747,7 @@
       } else if (action === "calendar") {
         exitTeachMode(false);
         sendChatMessage(
-          "TEKNOFEST 2026 Savaşan İHA yarışma takvimi, başvuru ve rapor teslim tarihleri nelerdir?"
+          "TEKNOFEST 2027 Savaşan İHA yarışma takvimi, başvuru ve rapor teslim tarihleri nelerdir?"
         );
       }
     });

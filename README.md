@@ -1,6 +1,6 @@
 # AVES
 
-AVES İHA Takımı için geliştirilmiş, TEKNOFEST 2026 Savaşan İHA Yarışması Şartname Asistanı ve Takım İletişim platformu (PWA).
+AVES İHA Takımı için geliştirilmiş, TEKNOFEST 2027 Savaşan İHA Yarışması Şartname Asistanı ve Takım İletişim platformu (PWA).
 
 ## 3 Adımda Kurulum ve Telefondan Erişim
 

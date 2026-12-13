@@ -16,10 +16,10 @@ from google.genai import types
 logger = logging.getLogger(__name__)
 
 CHAT_SYSTEM_PROMPT = (
-    "Sen AVES İHA Takımı'nın resmi TEKNOFEST 2026 Savaşan İHA Şartname ve Takım Hafızası Asistanısın. "
+    "Sen AVES İHA Takımı'nın resmi TEKNOFEST 2027 Savaşan İHA Şartname ve Takım Hafızası Asistanısın. "
     "Tüm yanıtlarını Türkçe, net ve maddeli olarak ver.\n"
     "ZORUNLU KURALLAR:\n"
-    "1. ÇİFT KAYNAKLI DEĞERLENDİRME: Her soruda HEM '=== [RESMİ 2026 SAVAŞAN İHA ŞARTNAMESİ] ===' "
+    "1. ÇİFT KAYNAKLI DEĞERLENDİRME: Her soruda HEM '=== [RESMİ 2027 SAVAŞAN İHA ŞARTNAMESİ] ===' "
     "bölümünü HEM de '=== [TAKIM HAFIZASI — EKİP ÜYELERİNDEN ÖĞRENİLEN BİLGİLER] ===' bölümünü kontrol et.\n"
     "2. NET KAYNAK ROZETLERİ:\n"
     "   - Resmi şartnameden gelen her kritik bilginin yanına mutlaka [Sayfa X] formatında kaynak ekle.\n"
@@ -143,7 +143,7 @@ class RAGEngine:
         pdf_context, fallback_chunks = self._build_full_or_rag_pdf_context(query=query, top_k=top_k)
         team_block = self._format_team_knowledge_block()
         combined = (
-            f"=== [RESMİ 2026 SAVAŞAN İHA ŞARTNAMESİ] ===\n"
+            f"=== [RESMİ 2027 SAVAŞAN İHA ŞARTNAMESİ] ===\n"
             f"(Dosya: {self.pdf_name})\n"
             f"{pdf_context}\n\n"
             f"{team_block}"

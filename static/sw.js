@@ -1,4 +1,4 @@
-const CACHE_NAME = "aves-v9";
+const CACHE_NAME = "aves-v10";
 const STATIC_ASSETS = [
   "/",
   "/manifest.json",
