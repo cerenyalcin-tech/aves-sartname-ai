@@ -233,14 +233,15 @@
               <p class="game-hint">
                 Parmağınla sürükle veya fare / ok tuşlarıyla yönlendir. Rakip İHA'lara kilitlen, sınır ve HSS ihlallerinden kaçın.
               </p>
-              <div class="game-pilot-field">
-                <label for="gamePilotInput">Pilot Adı (Rekor için)</label>
-                <input id="gamePilotInput" type="text" maxlength="40" placeholder="AVES Pilot" />
-              </div>
               <div class="game-legend">
                 <div class="legend-item"><span class="legend-dot lock"></span> Kilitlenme: +500 / Hatalı: -30</div>
                 <div class="legend-item"><span class="legend-dot qr"></span> Kamikaze QR: +300</div>
                 <div class="legend-item"><span class="legend-dot danger"></span> HSS: -5/sn • Sınır: -200 • Çarpışma: Kaza Kırım</div>
+              </div>
+              <div class="game-pilot-field">
+                <label for="gamePilotInput">Pilot Adı</label>
+                <input id="gamePilotInput" type="text" maxlength="40" autocomplete="nickname" placeholder="Adını yaz (örn. Ceren)" />
+                <div id="gamePilotHint" class="pilot-hint hidden" role="alert">Başlamak için adını yaz</div>
               </div>
               <button id="gameStartBtn" type="button" class="auth-submit-btn">Uçuşu Başlat</button>
             </div>

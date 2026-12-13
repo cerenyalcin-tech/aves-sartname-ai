@@ -34,6 +34,7 @@
   const startBtn = document.getElementById("gameStartBtn");
   const restartBtn = document.getElementById("gameRestartBtn");
   const pilotInput = document.getElementById("gamePilotInput");
+  const pilotHint = document.getElementById("gamePilotHint");
 
   const hudScore = document.getElementById("hudScore");
   const hudLocks = document.getElementById("hudLocks");
@@ -62,7 +63,9 @@
     rafId: null,
     lastTime: 0,
     elapsed: 0,
-    gridOffset: 0,
+    fieldOffset: 0,
+    cloudOffset: 0,
+    pilotName: "",
     score: 0,
     totalPenalty: 0,
     bestScore: parseInt(localStorage.getItem(BEST_SCORE_KEY) || "0", 10) || 0,
@@ -104,24 +107,56 @@
     qrSpawnTimer: 5.2,
   };
 
-  function getPilotName() {
+  function clearPilotError() {
+    if (pilotHint) pilotHint.classList.add("hidden");
+    if (pilotInput) pilotInput.classList.remove("input-error");
+  }
+
+  function showPilotError() {
+    if (pilotHint) pilotHint.classList.remove("hidden");
+    if (pilotInput) {
+      pilotInput.classList.add("input-error");
+      pilotInput.focus();
+    }
+  }
+
+  function resolvePilotName() {
     const fromInput = pilotInput ? pilotInput.value.trim() : "";
     if (fromInput) {
+      game.pilotName = fromInput;
       localStorage.setItem(PILOT_NAME_KEY, fromInput);
       return fromInput;
     }
-    const fromTeam = (localStorage.getItem("aves_username") || "").trim();
-    if (fromTeam) return fromTeam;
-    const fromSaved = (localStorage.getItem(PILOT_NAME_KEY) || "").trim();
-    return fromSaved || "AVES Pilot";
+    if (game.pilotName) {
+      return game.pilotName;
+    }
+    const saved = (localStorage.getItem(PILOT_NAME_KEY) || localStorage.getItem("aves_username") || "").trim();
+    if (saved) {
+      game.pilotName = saved;
+      return saved;
+    }
+    return "";
   }
 
   function syncPilotInput() {
     if (!pilotInput) return;
     if (!pilotInput.value.trim()) {
-      const preferred = (localStorage.getItem("aves_username") || localStorage.getItem(PILOT_NAME_KEY) || "").trim();
-      if (preferred) pilotInput.value = preferred;
+      const preferred = (localStorage.getItem(PILOT_NAME_KEY) || localStorage.getItem("aves_username") || "").trim();
+      if (preferred) {
+        pilotInput.value = preferred;
+        game.pilotName = preferred;
+      }
     }
+  }
+
+  if (pilotInput) {
+    pilotInput.addEventListener("input", clearPilotError);
+    pilotInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        startGame();
+      }
+    });
   }
 
   function formatBestDisplay(score, user) {
@@ -144,15 +179,16 @@
     } catch (_err) {}
   }
 
-  async function submitGlobalHighScore(finalScore, locks) {
-    const pilotName = getPilotName();
+  async function submitGlobalHighScore(finalScore, locks, pilotName) {
+    const cleanName = (pilotName || resolvePilotName()).trim();
+    if (!cleanName) return null;
     try {
       const res = await fetch("/api/game/highscore", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         cache: "no-store",
         body: JSON.stringify({
-          username: pilotName,
+          username: cleanName,
           score: finalScore,
           lock_ons: locks,
         }),
@@ -218,7 +254,8 @@
 
   function resetState() {
     game.elapsed = 0;
-    game.gridOffset = 0;
+    game.fieldOffset = 0;
+    game.cloudOffset = 0;
     game.score = 0;
     game.totalPenalty = 0;
     game.locks = 0;
@@ -258,7 +295,15 @@
   }
 
   function startGame() {
-    getPilotName();
+    const enteredName = pilotInput ? pilotInput.value.trim() : resolvePilotName();
+    if (!enteredName) {
+      showPilotError();
+      return;
+    }
+    clearPilotError();
+    game.pilotName = enteredName;
+    localStorage.setItem(PILOT_NAME_KEY, enteredName);
+
     resizeCanvas();
     resetState();
     startOverlay.classList.add("hidden");
@@ -280,7 +325,7 @@
     game.phase = "gameover";
     stopLoop();
     const finalScore = Math.max(0, Math.floor(game.score));
-    const pilotName = getPilotName();
+    const pilotName = resolvePilotName();
     const beatLocal = finalScore > game.bestScore;
 
     if (beatLocal) {
@@ -310,8 +355,8 @@
     gameOverOverlay.classList.remove("hidden");
     renderFrame();
 
-    if (finalScore > 0) {
-      submitGlobalHighScore(finalScore, game.locks).then((res) => {
+    if (finalScore > 0 && pilotName) {
+      submitGlobalHighScore(finalScore, game.locks, pilotName).then((res) => {
         if (!res) return;
         updateHud();
         goBest.textContent = formatBestDisplay(game.bestScore, game.bestUser);
@@ -539,7 +584,8 @@
 
   function updateCrashing(dt) {
     game.crashTimer += dt;
-    game.gridOffset = (game.gridOffset + 65 * dt) % 44;
+    game.fieldOffset = (game.fieldOffset + 65 * dt) % 560;
+    game.cloudOffset = (game.cloudOffset + 84 * dt) % 720;
 
     // Spiraling fall for AVES UAV
     game.player.x += game.player.vx * dt;
@@ -601,7 +647,9 @@
   function updatePlaying(dt) {
     const diff = difficultyFactor();
     game.elapsed += dt;
-    game.gridOffset = (game.gridOffset + 110 * diff * dt) % 44;
+    const scrollSpd = 110 * diff;
+    game.fieldOffset = (game.fieldOffset + scrollSpd * dt) % 560;
+    game.cloudOffset = (game.cloudOffset + scrollSpd * 1.28 * dt) % 720;
 
     // Keyboard steering
     const keySpeed = 340;
@@ -805,7 +853,7 @@
 
     if (Math.floor(game.score) > game.bestScore) {
       game.bestScore = Math.floor(game.score);
-      game.bestUser = getPilotName();
+      game.bestUser = resolvePilotName();
     }
     updateHud();
   }
@@ -822,24 +870,8 @@
 
     ctx.clearRect(-12, -12, width + 24, height + 24);
 
-    // Clean aviation light background
-    ctx.fillStyle = "#F8FAFC";
-    ctx.fillRect(0, 0, width, height);
-
-    // Subtle tactical scrolling grid
-    ctx.strokeStyle = "rgba(0, 82, 204, 0.06)";
-    ctx.lineWidth = 1;
-    const step = 44;
-    ctx.beginPath();
-    for (let x = step; x < width; x += step) {
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, height);
-    }
-    for (let y = game.gridOffset - step; y < height; y += step) {
-      ctx.moveTo(0, y);
-      ctx.lineTo(width, y);
-    }
-    ctx.stroke();
+    // Soft-colored top-down TEKNOFEST UAV Competition Airfield background
+    drawAirfieldBackground();
 
     // Flight Arena Boundary (Uçuş Sahası Sınırı)
     drawArenaBoundary();
@@ -853,6 +885,9 @@
     for (const z of game.zones) {
       drawZone(z);
     }
+
+    // Soft translucent parallax clouds drifting smoothly above ground, below aircraft
+    drawParallaxClouds();
 
     // Forward Targeting Cone (only while actively flying)
     if (game.phase === "playing" || game.phase === "idle") {
@@ -942,6 +977,140 @@
       ctx.restore();
     }
 
+    ctx.restore();
+  }
+
+  function drawAirfieldBackground() {
+    const TILE_H = 560;
+
+    // 1. Soft pastel airfield grass base
+    ctx.fillStyle = "#E8F3E8";
+    ctx.fillRect(0, 0, width, height);
+
+    // 2. Gentle mowed-turf horizontal stripes scrolling smoothly
+    const stripeH = 56;
+    const stripeOffset = game.fieldOffset % (stripeH * 2);
+    ctx.fillStyle = "#DFEFE0";
+    for (let y = stripeOffset - stripeH * 2; y < height + stripeH; y += stripeH * 2) {
+      ctx.fillRect(0, y, width, stripeH);
+    }
+
+    // 3. Light-slate asphalt UAV Runway (Pist) running cleanly down the field
+    const runwayW = Math.min(96, Math.max(68, width * 0.24));
+    const runwayX = width * 0.5 - runwayW * 0.5;
+
+    // Subtle gravel/apron shoulder
+    ctx.fillStyle = "#DDE6DD";
+    ctx.fillRect(runwayX - 6, 0, runwayW + 12, height);
+
+    // Asphalt surface
+    ctx.fillStyle = "#CBD5E1";
+    ctx.fillRect(runwayX, 0, runwayW, height);
+
+    // Crisp subtle runway edge lines
+    ctx.fillStyle = "rgba(255, 255, 255, 0.65)";
+    ctx.fillRect(runwayX + 3, 0, 2, height);
+    ctx.fillRect(runwayX + runwayW - 5, 0, 2, height);
+
+    // Dashed white centerline scrolling smoothly
+    ctx.save();
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.85)";
+    ctx.lineWidth = 2.2;
+    ctx.setLineDash([18, 22]);
+    ctx.lineDashOffset = -game.fieldOffset;
+    ctx.beginPath();
+    ctx.moveTo(width * 0.5, -40);
+    ctx.lineTo(width * 0.5, height + 40);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+
+    // 4. Repeating tiled airfield details (runway threshold stripes, AVES 27 marking, pit tents, VTOL pad)
+    for (let tileTop = game.fieldOffset - TILE_H; tileTop < height + TILE_H; tileTop += TILE_H) {
+      // Runway threshold zebra stripes
+      const threshY = tileTop + 120;
+      const barCount = 5;
+      const barW = 5;
+      const gap = (runwayW - 22 - barCount * barW) / (barCount - 1);
+      ctx.fillStyle = "rgba(255, 255, 255, 0.72)";
+      for (let b = 0; b < barCount; b++) {
+        ctx.fillRect(runwayX + 11 + b * (barW + gap), threshY, barW, 20);
+      }
+
+      // Subtle "AVES 27" tarmac marking on runway
+      ctx.save();
+      ctx.fillStyle = "rgba(255, 255, 255, 0.58)";
+      ctx.font = "700 11px Outfit, Inter, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("AVES 27", width * 0.5, tileTop + 162);
+      ctx.restore();
+
+      // Left-edge competition pit tents / canopies (low-contrast, outside main flight lane)
+      if (runwayX > 46) {
+        const tentX = Math.max(8, runwayX * 0.32 - 12);
+        const tentYs = [tileTop + 80, tileTop + 122, tileTop + 370];
+        for (const ty of tentYs) {
+          // Soft shadow
+          ctx.fillStyle = "rgba(15, 23, 42, 0.07)";
+          ctx.fillRect(tentX + 3, ty + 3, 24, 24);
+          // White canopy roof
+          ctx.fillStyle = "rgba(255, 255, 255, 0.88)";
+          ctx.strokeStyle = "rgba(148, 163, 184, 0.55)";
+          ctx.lineWidth = 1;
+          ctx.fillRect(tentX, ty, 24, 24);
+          ctx.strokeRect(tentX, ty, 24, 24);
+          // Subtle AVES blue canopy trim
+          ctx.fillStyle = "rgba(0, 82, 204, 0.35)";
+          ctx.fillRect(tentX, ty, 24, 4);
+        }
+      }
+
+      // Right-edge minimal VTOL / heli pad circle
+      const rightSpace = width - (runwayX + runwayW);
+      if (rightSpace > 48) {
+        const padX = runwayX + runwayW + rightSpace * 0.56;
+        const padY = tileTop + 290;
+        const padR = 17;
+        ctx.save();
+        ctx.fillStyle = "rgba(203, 213, 225, 0.78)";
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.8)";
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(padX, padY, padR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = "rgba(255, 255, 255, 0.85)";
+        ctx.font = "700 12px Outfit, Inter, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("H", padX, padY + 0.5);
+        ctx.restore();
+      }
+    }
+  }
+
+  function drawParallaxClouds() {
+    const CLOUD_TILE = 720;
+    const clouds = [
+      { rx: 0.18, y: 110, r: 26 },
+      { rx: 0.82, y: 340, r: 30 },
+      { rx: 0.25, y: 560, r: 22 },
+    ];
+    ctx.save();
+    ctx.fillStyle = "rgba(255, 255, 255, 0.24)";
+    for (let base = game.cloudOffset - CLOUD_TILE; base < height + CLOUD_TILE; base += CLOUD_TILE) {
+      for (const c of clouds) {
+        const cx = width * c.rx;
+        const cy = base + c.y;
+        if (cy < -60 || cy > height + 60) continue;
+        ctx.beginPath();
+        ctx.arc(cx, cy, c.r, 0, Math.PI * 2);
+        ctx.arc(cx + c.r * 0.75, cy + 4, c.r * 0.72, 0, Math.PI * 2);
+        ctx.arc(cx - c.r * 0.7, cy + 5, c.r * 0.68, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
     ctx.restore();
   }
 

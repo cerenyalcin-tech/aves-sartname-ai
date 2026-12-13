@@ -1600,6 +1600,18 @@ body {
   background: var(--bg);
 }
 
+.game-pilot-field input.input-error {
+  border-color: var(--danger);
+  background: #FEF2F2;
+}
+
+.pilot-hint {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--danger);
+  margin-top: 2px;
+}
+
 .gameover-record {
   margin: 6px 0 8px;
   padding: 7px 12px;
