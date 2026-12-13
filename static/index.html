@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0052CC" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="AVES" />
+  <title>AVES</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="/static/logo.svg" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/static/icon-192.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Bar -->
+    <header class="app-header">
+      <div class="header-left">
+        <a href="/" class="brand-link" aria-label="AVES">
+          <img src="/static/logo.svg" alt="AVES" class="brand-wordmark" />
+        </a>
+        <span class="brand-subtitle">TEKNOFEST 2026 Savaşan İHA</span>
+      </div>
+
+      <div class="header-right">
+        <div id="pdfStatus" class="pdf-badge loading" title="Yüklü şartname">
+          Yükleniyor...
+        </div>
+        <div class="header-buttons">
+          <button id="installBtn" class="mini-btn hidden" type="button" title="Ana Ekrana Ekle">
+            Yükle
+          </button>
+          <button id="uploadBtn" class="upload-btn" type="button">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+              <polyline points="17 8 12 3 7 8"/>
+              <line x1="12" y1="3" x2="12" y2="15"/>
+            </svg>
+            <span>PDF Değiştir</span>
+          </button>
+          <input id="pdfInput" type="file" accept="application/pdf,.pdf" class="hidden" />
+        </div>
+      </div>
+    </header>
+
+    <!-- Mode Switcher: AI Assistant / Team Chat -->
+    <div class="mode-tabs" role="tablist" aria-label="Uygulama Bölümleri">
+      <button id="tabAiBtn" class="mode-tab active" type="button" role="tab" aria-selected="true" data-tab="ai">
+        Şartname AI
+      </button>
+      <button id="tabTeamBtn" class="mode-tab" type="button" role="tab" aria-selected="false" data-tab="team">
+        Team Chat
+        <span id="teamUnreadBadge" class="unread-badge hidden"></span>
+      </button>
+    </div>
+
+    <!-- AI Assistant View -->
+    <div id="aiView" class="view-pane">
+      <!-- Quick Action Bar -->
+      <nav class="quick-actions" aria-label="Hızlı Aksiyonlar">
+        <button class="action-card" data-action="summary" type="button">Genel Özet</button>
+        <button class="action-card" data-action="teach" type="button">Bana Öğret</button>
+        <button id="knowledgeActionBtn" class="action-card" data-action="knowledge" type="button">
+          <span>Bilgi Öğret</span>
+          <span id="knowledgeCountBadge" class="action-count hidden"></span>
+        </button>
+        <button class="action-card" data-action="scoring" type="button">Puanlama ve Cezalar</button>
+        <button class="action-card" data-action="calendar" type="button">Yarışma Takvimi</button>
+      </nav>
+
+      <!-- Active Teach Mode Bar -->
+      <div id="teachBar" class="teach-bar hidden">
+        <div class="teach-bar-info">
+          <span class="teach-dot"></span>
+          <span id="teachTopicLabel">Öğretme Modu</span>
+        </div>
+        <div class="teach-bar-controls">
+          <select id="teachTopicSelect" class="teach-select" aria-label="Konu seç"></select>
+          <button id="exitTeachBtn" class="teach-exit-btn" type="button">Çık</button>
+        </div>
+      </div>
+
+      <!-- Chat Messages -->
+      <main id="chatMessages" class="chat-messages" aria-live="polite">
+        <section id="welcomeCard" class="welcome-card">
+          <img src="/static/logo.svg" alt="AVES" class="welcome-wordmark" />
+          <div class="welcome-pill">TEKNOFEST 2026 • SAVAŞAN İHA</div>
+          <h2>AVES'e Hoş Geldin</h2>
+          <p>
+            Savaşan İHA şartnamesi ve takım hafızasındaki tüm kuralları <strong>tıklanabilir kaynak rozetleriyle</strong> yanıtlarım.
+            Yukarıdaki butonlardan özet alabilir, yeni saha bilgisi öğretebilir veya kendini test edebilirsin.
+          </p>
+          <div class="welcome-examples">
+            <button class="example-btn" data-prompt="Sabit kanat ve döner kanat İHA için maksimum ağırlık ve boyut sınırları nelerdir?" type="button">
+              Maksimum ağırlık ve boyut sınırları nelerdir?
+            </button>
+            <button class="example-btn" data-prompt="Savaşan İHA görevinde geçerli bir kilitlenme için hangi şartlar sağlanmalıdır?" type="button">
+              Geçerli kilitlenme şartları nelerdir?
+            </button>
+            <button class="example-btn" data-prompt="Kamikaze görevinde QR kod okuma ve dalış kuralları nelerdir?" type="button">
+              Kamikaze QR kod okuma kuralları nelerdir?
+            </button>
+          </div>
+        </section>
+      </main>
+
+      <!-- Fixed Bottom Composer -->
+      <footer class="composer-wrap">
+        <form id="chatForm" class="composer" autocomplete="off">
+          <textarea
+            id="messageInput"
+            class="composer-input"
+            rows="1"
+            placeholder="Şartname hakkında sorunuzu yazın..."
+            aria-label="Mesajınız"
+          ></textarea>
+          <button id="sendBtn" class="send-btn" type="submit" aria-label="Gönder">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="22" y1="2" x2="11" y2="13"/>
+              <polygon points="22 2 15 22 11 13 2 9 22 2"/>
+            </svg>
+          </button>
+        </form>
+      </footer>
+    </div>
+
+    <!-- AVES Team Chat View -->
+    <div id="teamView" class="view-pane hidden">
+      <!-- Unauthenticated: Username + Password Only -->
+      <section id="teamAuthPane" class="team-auth-pane">
+        <div class="auth-card">
+          <div class="auth-head">
+            <img src="/static/logo.svg" alt="AVES" class="auth-wordmark" />
+            <p>AVES Team iletişim alanına giriş yapın veya yeni hesap oluşturun</p>
+          </div>
+
+          <form id="teamAuthForm" class="auth-form" autocomplete="on">
+            <div class="form-field">
+              <label for="authUsername">Kullanıcı Adı</label>
+              <input id="authUsername" type="text" required minlength="3" maxlength="32" autocomplete="username" placeholder="örn: ceren" />
+            </div>
+
+            <div class="form-field">
+              <label for="authPassword">Şifre</label>
+              <input id="authPassword" type="password" required minlength="6" maxlength="128" autocomplete="current-password" placeholder="En az 6 karakter" />
+            </div>
+
+            <div id="authErrorBox" class="auth-error hidden" role="alert"></div>
+
+            <button id="authSubmitBtn" class="auth-submit-btn" type="submit">Giriş Yap / Katıl</button>
+          </form>
+        </div>
+      </section>
+
+      <!-- Authenticated: Shared Team Room -->
+      <section id="teamChatPane" class="team-chat-pane hidden">
+        <div class="team-header">
+          <div class="team-header-left">
+            <div class="team-title-row">
+              <span class="team-title">AVES Team</span>
+              <span id="teamConnPill" class="conn-pill connecting">Bağlanıyor</span>
+            </div>
+            <div id="teamMetaText" class="team-meta">Üyeler yükleniyor...</div>
+          </div>
+          <div class="team-header-actions">
+            <button id="teamLogoutBtn" class="team-logout-btn" type="button">Çıkış</button>
+          </div>
+        </div>
+
+        <div id="teamMessages" class="team-messages" aria-live="polite"></div>
+
+        <div class="composer-wrap">
+          <form id="teamChatForm" class="composer" autocomplete="off">
+            <textarea
+              id="teamMessageInput"
+              class="composer-input"
+              rows="1"
+              maxlength="2000"
+              placeholder="AVES Team'e mesaj yazın..."
+              aria-label="Takım mesajı"
+            ></textarea>
+            <button id="teamSendBtn" class="send-btn" type="submit" aria-label="Gönder">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="22" y1="2" x2="11" y2="13"/>
+                <polygon points="22 2 15 22 11 13 2 9 22 2"/>
+              </svg>
+            </button>
+          </form>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <!-- Team Knowledge Base ("Bilgi Öğret") Sheet -->
+  <div id="knowledgeModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="knowledgeModalTitle">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <div>
+          <h3 id="knowledgeModalTitle">Yapay Zekaya Bilgi Öğret</h3>
+          <span class="modal-subtitle">Şartnamede olmayan ekip kuralları, mail grubu güncellemeleri ve saha notları</span>
+        </div>
+        <button id="closeKnowledgeModal" class="modal-close" type="button" aria-label="Kapat">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18"/>
+            <line x1="6" y1="6" x2="18" y2="18"/>
+          </svg>
+        </button>
+      </div>
+      <div class="modal-body knowledge-modal-body">
+        <form id="knowledgeForm" class="knowledge-form" autocomplete="off">
+          <div class="form-field">
+            <label for="knowledgeAuthorInput">Adın</label>
+            <input id="knowledgeAuthorInput" type="text" required maxlength="60" placeholder="Örn: Ceren" />
+          </div>
+          <div class="form-field">
+            <label for="knowledgeContentInput">Öğretilecek Bilgi / Kural</label>
+            <textarea
+              id="knowledgeContentInput"
+              rows="3"
+              required
+              maxlength="2000"
+              placeholder="Örn: Yansıtıcı yüzeyler kilitlenme kamerasını bozduğu için teknik kontrolden geçemez."
+            ></textarea>
+          </div>
+          <button id="knowledgeSaveBtn" type="submit" class="auth-submit-btn">Kaydet ve Öğret</button>
+        </form>
+
+        <div class="knowledge-list-section">
+          <div class="knowledge-list-header">
+            <span>Öğretilen Bilgiler</span>
+            <span id="knowledgeListCount" class="knowledge-list-count">0 kayıt</span>
+          </div>
+          <div id="knowledgeList" class="knowledge-list"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Source Page Preview Sheet -->
+  <div id="pageModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="pageModalTitle">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <div>
+          <h3 id="pageModalTitle">Kaynak Sayfa</h3>
+          <span id="pageModalSubtitle" class="modal-subtitle"></span>
+        </div>
+        <button id="closePageModal" class="modal-close" type="button" aria-label="Kapat">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18"/>
+            <line x1="6" y1="6" x2="18" y2="18"/>
+          </svg>
+        </button>
+      </div>
+      <div id="pageModalBody" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="toast hidden" role="status"></div>
+
+  <script src="/static/app.js"></script>
+  <script src="/static/team_chat.js"></script>
+</body>
+</html>

@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 110" width="360" height="110" role="img" aria-label="AVES">
+  <defs>
+    <!-- Upper and lower clip regions along the slight diagonal slice line (y=61 at x=0 -> y=47 at x=360) -->
+    <clipPath id="clip-upper">
+      <polygon points="0,0 360,0 360,45.5 0,59.5"/>
+    </clipPath>
+    <clipPath id="clip-lower">
+      <polygon points="0,62.5 360,48.5 360,110 0,110"/>
+    </clipPath>
+    <linearGradient id="streak-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#00B4D8" stop-opacity="0"/>
+      <stop offset="28%" stop-color="#00B4D8" stop-opacity="0.85"/>
+      <stop offset="82%" stop-color="#0052CC" stop-opacity="1"/>
+      <stop offset="100%" stop-color="#0F172A" stop-opacity="1"/>
+    </linearGradient>
+    <linearGradient id="wordmark-grad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#0F172A"/>
+      <stop offset="100%" stop-color="#0052CC"/>
+    </linearGradient>
+    <!-- Pure geometric vector paths for bold uppercase AVES (font-independent) -->
+    <g id="aves-letters">
+      <!-- A -->
+      <path d="M 28 86 L 54 22 L 70 22 L 96 86 L 80 86 L 74.5 71 L 49.5 71 L 44 86 Z M 54 59 L 70 59 L 62 37 Z"/>
+      <!-- V -->
+      <path d="M 101 22 L 117 22 L 135 69 L 153 22 L 169 22 L 143 86 L 127 86 Z"/>
+      <!-- E -->
+      <path d="M 178 22 L 230 22 L 230 35 L 193 35 L 193 47.5 L 225 47.5 L 225 60 L 193 60 L 193 73 L 231 73 L 231 86 L 178 86 Z"/>
+      <!-- S -->
+      <path d="M 294 35 C 287 26 276 21 262 21 C 246 21 236 29.5 236 41.5 C 236 53.5 245 58.5 262 61.5 C 274 63.6 279 66 279 71 C 279 76 273 79 264 79 C 254 79 246 75 240 68 L 233 78.5 C 241 85.5 251 89 264 89 C 283 89 294 80.5 294 68 C 294 56.5 285 51 267 48 C 256 46 251 44 251 39.5 C 251 35 256 32.5 263 32.5 C 271 32.5 278 35.5 284 42 Z"/>
+    </g>
+  </defs>
+
+  <!-- Subtle kinetic wet-ink shear smear along the cut line -->
+  <line x1="22" y1="60" x2="312" y2="48.8" stroke="#0052CC" stroke-width="5" stroke-opacity="0.12" stroke-linecap="round"/>
+
+  <!-- Upper half of AVES shifted slightly forward along the slice (wet-ink shear) -->
+  <g clip-path="url(#clip-upper)" transform="translate(4.5, -1.2)">
+    <use href="#aves-letters" fill="url(#wordmark-grad)"/>
+  </g>
+
+  <!-- Lower half of AVES shifted slightly back -->
+  <g clip-path="url(#clip-lower)" transform="translate(-3.5, 1.2)">
+    <use href="#aves-letters" fill="#0F172A"/>
+  </g>
+
+  <!-- Crisp razor-thin flight path streak slicing through the letters -->
+  <polygon points="10,61.6 314,49.8 314,47.2 10,60.2" fill="url(#streak-grad)"/>
+
+  <!-- Sleek fixed-wing UAV silhouette leading the cut on the right -->
+  <g transform="translate(324, 48.2) rotate(-2.2)">
+    <!-- Main fuselage & swept wings -->
+    <path d="M 24 0 L 4 -2.2 L -11 -13 L -15 -12.5 L -5.5 -2 L -18 -1.4 L -23 -5.5 L -26 -5.2 L -22.5 0 L -26 5.2 L -23 5.5 L -18 1.4 L -5.5 2 L -15 12.5 L -11 13 L 4 2.2 Z" fill="#0052CC"/>
+    <!-- Highlight edge on fuselage -->
+    <path d="M 24 0 L 5 -1 L -14 0 L 5 1 Z" fill="#00B4D8" opacity="0.9"/>
+  </g>
+</svg>

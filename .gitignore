@@ -1,0 +1,26 @@
+# Environment & secrets
+.env
+data/.secret_key
+
+# Python virtual environments & bytecode
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+
+# Runtime caches & local SQLite DB
+data/.cache/
+data/aves_team.db
+data/aves_team.db-shm
+data/aves_team.db-wal
+
+# OS / Editor artifacts
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Keep the official TEKNOFEST 2026 specification PDF tracked for Render deployment
+!data/2026_SAVASAN_İHA_YARISMA_SARTNAMESİ_TR_v1.4_Q373N.pdf
