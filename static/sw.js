@@ -1,4 +1,4 @@
-const CACHE_NAME = "aves-v6";
+const CACHE_NAME = "aves-v7";
 const STATIC_ASSETS = [
   "/",
   "/manifest.json",
@@ -11,40 +11,54 @@ const STATIC_ASSETS = [
   "/static/apple-touch-icon.png"
 ];
 
+// Activate updated service worker immediately without waiting for old tabs to close
 self.addEventListener("install", (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(STATIC_ASSETS))
-  );
   self.skipWaiting();
+  event.waitUntil(
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(STATIC_ASSETS)).catch(() => {})
+  );
 });
 
+// Clean up all old caches and immediately claim open clients
 self.addEventListener("activate", (event) => {
   event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
-    )
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+      )
+      .then(() => self.clients.claim())
   );
-  self.clients.claim();
 });
 
+// Strict Network-First strategy for all same-origin GET requests; never cache /api/
 self.addEventListener("fetch", (event) => {
-  const url = new URL(event.request.url);
-
-  // Never cache API calls or auth/chat data
-  if (url.pathname.startsWith("/api/")) {
+  if (event.request.method !== "GET") {
     return;
   }
 
-  // Network-first for navigation & static assets so updates reflect immediately
+  const url = new URL(event.request.url);
+  if (url.origin !== self.location.origin || url.pathname.startsWith("/api/")) {
+    return;
+  }
+
   event.respondWith(
-    fetch(event.request)
-      .then((resp) => {
-        if (resp && resp.status === 200 && url.origin === self.location.origin) {
-          const copy = resp.clone();
+    fetch(event.request, { cache: "no-cache" })
+      .then((networkResponse) => {
+        if (networkResponse && networkResponse.status === 200) {
+          const copy = networkResponse.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
         }
-        return resp;
+        return networkResponse;
       })
-      .catch(() => caches.match(event.request))
+      .catch(() =>
+        caches.match(event.request).then((cached) => {
+          if (cached) return cached;
+          if (event.request.mode === "navigate") {
+            return caches.match("/");
+          }
+          return Response.error();
+        })
+      )
   );
 });
