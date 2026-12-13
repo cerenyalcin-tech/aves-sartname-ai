@@ -80,12 +80,29 @@ class TeamDatabase:
                     revoked_at TEXT
                 );
 
+                CREATE TABLE IF NOT EXISTS team_knowledge (
+                    id TEXT PRIMARY KEY,
+                    author TEXT NOT NULL,
+                    content TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS game_highscores (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    username TEXT NOT NULL,
+                    score INTEGER NOT NULL,
+                    lock_ons INTEGER NOT NULL DEFAULT 0,
+                    updated_at TEXT NOT NULL
+                );
+
                 CREATE INDEX IF NOT EXISTS idx_messages_created_at ON messages(created_at, id);
                 CREATE INDEX IF NOT EXISTS idx_messages_user_id ON messages(user_id);
                 CREATE INDEX IF NOT EXISTS idx_invitations_code_hash ON invitations(code_hash);
                 CREATE INDEX IF NOT EXISTS idx_invitations_expires_at ON invitations(expires_at);
                 CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id);
                 CREATE INDEX IF NOT EXISTS idx_sessions_expires_at ON sessions(expires_at);
+                CREATE INDEX IF NOT EXISTS idx_team_knowledge_created_at ON team_knowledge(created_at DESC);
+                CREATE INDEX IF NOT EXISTS idx_game_highscores_score ON game_highscores(score DESC, id DESC);
                 """
             )
 
@@ -392,3 +409,90 @@ class TeamDatabase:
         with self._connect() as conn:
             cur = conn.execute("DELETE FROM messages WHERE id = ?", (message_id,))
             return cur.rowcount > 0
+
+    # --- Team Knowledge Base ("AI'ya Öğret") ---
+    def list_knowledge(self) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT id, author, content, created_at
+                FROM team_knowledge
+                ORDER BY created_at DESC, rowid DESC
+                """
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def add_knowledge(self, item_id: str, author: str, content: str, created_at: Optional[str] = None) -> dict[str, Any]:
+        ts = created_at or utc_iso()
+        with self._connect() as conn:
+            conn.execute(
+                "INSERT INTO team_knowledge (id, author, content, created_at) VALUES (?, ?, ?, ?)",
+                (item_id, author, content, ts),
+            )
+        return {
+            "id": item_id,
+            "author": author,
+            "content": content,
+            "created_at": ts,
+        }
+
+    def delete_knowledge(self, item_id: str) -> bool:
+        with self._connect() as conn:
+            cur = conn.execute("DELETE FROM team_knowledge WHERE id = ?", (item_id,))
+            return cur.rowcount > 0
+
+    # --- Flight Test Game High Scores ---
+    def get_top_highscore(self) -> dict[str, Any]:
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT username, score, lock_ons, updated_at
+                FROM game_highscores
+                ORDER BY score DESC, id DESC
+                LIMIT 1
+                """
+            ).fetchone()
+            if row:
+                return dict(row)
+            return {"username": "", "score": 0, "lock_ons": 0, "updated_at": None}
+
+    def submit_highscore(self, username: str, score: int, lock_ons: int = 0) -> dict[str, Any]:
+        clean_user = username.strip()[:40] or "AVES Pilot"
+        safe_score = max(0, int(score))
+        safe_locks = max(0, int(lock_ons))
+        now_str = utc_iso()
+
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT username, score, lock_ons, updated_at FROM game_highscores ORDER BY score DESC, id DESC LIMIT 1"
+            ).fetchone()
+            current_best = int(row["score"]) if row else 0
+
+            if safe_score > current_best:
+                conn.execute(
+                    "INSERT INTO game_highscores (username, score, lock_ons, updated_at) VALUES (?, ?, ?, ?)",
+                    (clean_user, safe_score, safe_locks, now_str),
+                )
+                return {
+                    "is_new_record": True,
+                    "username": clean_user,
+                    "score": safe_score,
+                    "lock_ons": safe_locks,
+                    "updated_at": now_str,
+                }
+
+            if row:
+                return {
+                    "is_new_record": False,
+                    "username": row["username"],
+                    "score": int(row["score"]),
+                    "lock_ons": int(row["lock_ons"]),
+                    "updated_at": row["updated_at"],
+                }
+            return {
+                "is_new_record": False,
+                "username": "",
+                "score": 0,
+                "lock_ons": 0,
+                "updated_at": None,
+            }

@@ -1,9 +1,11 @@
 (() => {
   const BEST_SCORE_KEY = "aves_flight_best_score";
-  const LOCK_DURATION_SEC = 1.2;
-  const MAX_HSS_VIOLATION_SEC = 5.0;
-  const BOUNDARY_GRACE_SEC = 1.5;
-  const BOUNDARY_COOLDOWN_SEC = 2.5;
+  const BEST_USER_KEY = "aves_flight_best_user";
+  const PILOT_NAME_KEY = "aves_pilot_name";
+  const LOCK_DURATION_SEC = 0.95;
+  const MAX_HSS_VIOLATION_SEC = 7.0;
+  const BOUNDARY_GRACE_SEC = 2.0;
+  const BOUNDARY_COOLDOWN_SEC = 2.8;
   const CRASH_DURATION_SEC = 0.95;
 
   const RIVAL_TEAMS = [
@@ -31,12 +33,14 @@
   const gameOverOverlay = document.getElementById("gameOverOverlay");
   const startBtn = document.getElementById("gameStartBtn");
   const restartBtn = document.getElementById("gameRestartBtn");
+  const pilotInput = document.getElementById("gamePilotInput");
 
   const hudScore = document.getElementById("hudScore");
   const hudLocks = document.getElementById("hudLocks");
   const hudPenalty = document.getElementById("hudPenalty");
   const hudBest = document.getElementById("hudBest");
 
+  const goNewRecord = document.getElementById("goNewRecord");
   const goCause = document.getElementById("goCause");
   const goScore = document.getElementById("goScore");
   const goLocks = document.getElementById("goLocks");
@@ -62,6 +66,7 @@
     score: 0,
     totalPenalty: 0,
     bestScore: parseInt(localStorage.getItem(BEST_SCORE_KEY) || "0", 10) || 0,
+    bestUser: localStorage.getItem(BEST_USER_KEY) || "",
     locks: 0,
     hssViolationTime: 0,
     hssTickTimer: 0,
@@ -99,7 +104,76 @@
     qrSpawnTimer: 5.2,
   };
 
-  hudBest.textContent = String(game.bestScore);
+  function getPilotName() {
+    const fromInput = pilotInput ? pilotInput.value.trim() : "";
+    if (fromInput) {
+      localStorage.setItem(PILOT_NAME_KEY, fromInput);
+      return fromInput;
+    }
+    const fromTeam = (localStorage.getItem("aves_username") || "").trim();
+    if (fromTeam) return fromTeam;
+    const fromSaved = (localStorage.getItem(PILOT_NAME_KEY) || "").trim();
+    return fromSaved || "AVES Pilot";
+  }
+
+  function syncPilotInput() {
+    if (!pilotInput) return;
+    if (!pilotInput.value.trim()) {
+      const preferred = (localStorage.getItem("aves_username") || localStorage.getItem(PILOT_NAME_KEY) || "").trim();
+      if (preferred) pilotInput.value = preferred;
+    }
+  }
+
+  function formatBestDisplay(score, user) {
+    if (!score || score <= 0) return "0";
+    return user ? `${score} (${user})` : String(score);
+  }
+
+  async function fetchGlobalHighScore() {
+    try {
+      const res = await fetch("/api/game/highscore", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (typeof data.score === "number" && data.score >= game.bestScore) {
+        game.bestScore = data.score;
+        game.bestUser = data.username || "";
+        localStorage.setItem(BEST_SCORE_KEY, String(game.bestScore));
+        if (game.bestUser) localStorage.setItem(BEST_USER_KEY, game.bestUser);
+        updateHud();
+      }
+    } catch (_err) {}
+  }
+
+  async function submitGlobalHighScore(finalScore, locks) {
+    const pilotName = getPilotName();
+    try {
+      const res = await fetch("/api/game/highscore", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        cache: "no-store",
+        body: JSON.stringify({
+          username: pilotName,
+          score: finalScore,
+          lock_ons: locks,
+        }),
+      });
+      if (!res.ok) return null;
+      const data = await res.json();
+      if (typeof data.score === "number") {
+        game.bestScore = data.score;
+        game.bestUser = data.username || "";
+        localStorage.setItem(BEST_SCORE_KEY, String(game.bestScore));
+        if (game.bestUser) localStorage.setItem(BEST_USER_KEY, game.bestUser);
+      }
+      return data;
+    } catch (_err) {
+      return null;
+    }
+  }
+
+  syncPilotInput();
+  hudBest.textContent = formatBestDisplay(game.bestScore, game.bestUser);
+  fetchGlobalHighScore();
 
   function clamp(v, min, max) {
     return Math.max(min, Math.min(max, v));
@@ -139,7 +213,7 @@
       hudPenalty.textContent = "0";
       hudPenalty.classList.remove("danger");
     }
-    hudBest.textContent = String(game.bestScore);
+    hudBest.textContent = formatBestDisplay(game.bestScore, game.bestUser);
   }
 
   function resetState() {
@@ -184,10 +258,12 @@
   }
 
   function startGame() {
+    getPilotName();
     resizeCanvas();
     resetState();
     startOverlay.classList.add("hidden");
     gameOverOverlay.classList.add("hidden");
+    if (goNewRecord) goNewRecord.classList.add("hidden");
     game.phase = "playing";
     game.lastTime = performance.now();
     scheduleNextFrame();
@@ -204,19 +280,47 @@
     game.phase = "gameover";
     stopLoop();
     const finalScore = Math.max(0, Math.floor(game.score));
-    if (finalScore > game.bestScore) {
+    const pilotName = getPilotName();
+    const beatLocal = finalScore > game.bestScore;
+
+    if (beatLocal) {
       game.bestScore = finalScore;
+      game.bestUser = pilotName;
       localStorage.setItem(BEST_SCORE_KEY, String(game.bestScore));
+      localStorage.setItem(BEST_USER_KEY, pilotName);
     }
+
     updateHud();
     goCause.textContent = causeText || "Uçuş sonlandı";
     goScore.textContent = String(finalScore);
     goLocks.textContent = String(game.locks);
     goPenalty.textContent = game.totalPenalty > 0 ? `-${game.totalPenalty}` : "0";
     goPenalty.classList.toggle("danger", game.totalPenalty > 0);
-    goBest.textContent = String(game.bestScore);
+    goBest.textContent = formatBestDisplay(game.bestScore, game.bestUser);
+
+    if (goNewRecord) {
+      if (beatLocal && finalScore > 0) {
+        goNewRecord.textContent = `YENİ REKOR: ${pilotName}`;
+        goNewRecord.classList.remove("hidden");
+      } else {
+        goNewRecord.classList.add("hidden");
+      }
+    }
+
     gameOverOverlay.classList.remove("hidden");
     renderFrame();
+
+    if (finalScore > 0) {
+      submitGlobalHighScore(finalScore, game.locks).then((res) => {
+        if (!res) return;
+        updateHud();
+        goBest.textContent = formatBestDisplay(game.bestScore, game.bestUser);
+        if (goNewRecord && res.is_new_record) {
+          goNewRecord.textContent = `YENİ REKOR: ${res.username}`;
+          goNewRecord.classList.remove("hidden");
+        }
+      });
+    }
   }
 
   function triggerCrashSequence(rival) {
@@ -283,7 +387,10 @@
   }
 
   function difficultyFactor() {
-    return 1 + Math.min(game.score / 2200, 1.8);
+    // Smoother, fairer ramp for mobile touchscreens (~20% gentler)
+    const timeFactor = Math.min(game.elapsed / 90, 0.45);
+    const scoreFactor = Math.min(game.score / 3200, 1.0);
+    return 1 + timeFactor + scoreFactor;
   }
 
   function pickUniqueTeamName() {
@@ -303,9 +410,9 @@
       x: baseX,
       baseX,
       y: -30,
-      vy: 68 + Math.random() * 34 * diff,
-      amp: 22 + Math.random() * 34 * Math.min(diff, 1.45),
-      freq: 1.05 + Math.random() * 1.05 * Math.min(diff, 1.35),
+      vy: 54 + Math.random() * 26 * diff,
+      amp: 18 + Math.random() * 26 * Math.min(diff, 1.3),
+      freq: 0.9 + Math.random() * 0.85 * Math.min(diff, 1.25),
       phase: Math.random() * Math.PI * 2,
       lockProgress: 0,
       wasLocking: false,
@@ -315,21 +422,21 @@
 
   function spawnZone() {
     const diff = difficultyFactor();
-    const radius = 42 + Math.random() * 22;
+    const radius = 38 + Math.random() * 20;
     const minX = ARENA_INSET + radius;
     const maxX = Math.max(minX + 10, width - ARENA_INSET - radius);
     const x = minX + Math.random() * (maxX - minX);
-    const y = Math.max(ARENA_INSET + radius + 14, Math.min(height * 0.58, radius + Math.random() * (height * 0.45)));
+    const y = Math.max(ARENA_INSET + radius + 14, Math.min(height * 0.56, radius + Math.random() * (height * 0.44)));
     game.zones.push({
       x,
       y,
       radius,
-      vy: 28 + Math.random() * 20 * diff,
-      vx: (Math.random() - 0.5) * 24 * diff,
-      warnTime: 1.0,
+      vy: 24 + Math.random() * 16 * diff,
+      vx: (Math.random() - 0.5) * 20 * diff,
+      warnTime: 1.5,
       age: 0,
       active: false,
-      life: 5.5 + Math.random() * 2.5,
+      life: 5.8 + Math.random() * 2.2,
     });
   }
 
@@ -546,29 +653,30 @@
       if (game.player.trail[i].alpha <= 0) game.player.trail.splice(i, 1);
     }
 
-    // Spawn timers
+    // Spawn timers (gentler density in early flight)
+    const maxRivals = game.elapsed < 60 ? 3 : 4;
     game.rivalSpawnTimer -= dt;
-    if (game.rivalSpawnTimer <= 0 && game.rivals.length < 4) {
+    if (game.rivalSpawnTimer <= 0 && game.rivals.length < maxRivals) {
       spawnRival();
-      game.rivalSpawnTimer = Math.max(1.15, 2.4 / diff);
+      game.rivalSpawnTimer = Math.max(1.35, 2.75 / diff);
     }
 
     game.zoneSpawnTimer -= dt;
     if (game.zoneSpawnTimer <= 0 && game.zones.length < 3) {
       spawnZone();
-      game.zoneSpawnTimer = Math.max(2.2, 4.5 / diff);
+      game.zoneSpawnTimer = Math.max(2.6, 5.0 / diff);
     }
 
     game.qrSpawnTimer -= dt;
     if (game.qrSpawnTimer <= 0 && game.qrTargets.length < 1) {
       spawnQrTarget();
-      game.qrSpawnTimer = 6.5 + Math.random() * 3.5;
+      game.qrSpawnTimer = 6.0 + Math.random() * 3.0;
     }
 
-    // Forward targeting cone / reticle
+    // Forward targeting cone / reticle (+20% wider & longer for crisp mobile lock-ons)
     const reticleX = game.player.x;
-    const reticleY = game.player.y - 118;
-    const reticleRadius = 52;
+    const reticleY = game.player.y - 128;
+    const reticleRadius = 64;
 
     // Update Rivals & Lock-On / False-Lock Penalty / Mid-Air Collision
     for (let i = game.rivals.length - 1; i >= 0; i--) {
@@ -580,9 +688,9 @@
         width - ARENA_INSET - 14
       );
 
-      // Physical mid-air collision check
+      // Forgiving hitbox slightly smaller than visual wingspan so near-misses feel rewarding
       const distPlayer = Math.hypot(r.x - game.player.x, r.y - game.player.y);
-      if (distPlayer < 22) {
+      if (distPlayer < 17) {
         const collided = game.rivals.splice(i, 1)[0];
         triggerCrashSequence(collided);
         updateHud();
@@ -593,9 +701,9 @@
       if (!r.locked) {
         const inReticle = Math.hypot(r.x - reticleX, r.y - reticleY) <= reticleRadius;
         const inCorridor =
-          Math.abs(r.x - game.player.x) <= 38 &&
-          r.y < game.player.y - 26 &&
-          r.y > game.player.y - 175;
+          Math.abs(r.x - game.player.x) <= 48 &&
+          r.y < game.player.y - 24 &&
+          r.y > game.player.y - 205;
 
         if (inReticle || inCorridor) {
           r.lockProgress += dt / LOCK_DURATION_SEC;
@@ -697,6 +805,7 @@
 
     if (Math.floor(game.score) > game.bestScore) {
       game.bestScore = Math.floor(game.score);
+      game.bestUser = getPilotName();
     }
     updateHud();
   }
@@ -946,7 +1055,7 @@
     const px = game.player.x;
     const py = game.player.y - 16;
     const rx = px;
-    const ry = game.player.y - 118;
+    const ry = game.player.y - 128;
 
     const isLocking = game.rivals.some((r) => !r.locked && r.lockProgress > 0.05);
     const coneColor = isLocking ? "rgba(5, 150, 105, 0.14)" : "rgba(0, 82, 204, 0.07)";
@@ -956,8 +1065,8 @@
     ctx.fillStyle = coneColor;
     ctx.beginPath();
     ctx.moveTo(px, py);
-    ctx.lineTo(rx - 44, ry - 18);
-    ctx.lineTo(rx + 44, ry - 18);
+    ctx.lineTo(rx - 54, ry - 22);
+    ctx.lineTo(rx + 54, ry - 22);
     ctx.closePath();
     ctx.fill();
 
@@ -965,19 +1074,19 @@
     ctx.lineWidth = 1.4;
     ctx.setLineDash([5, 5]);
     ctx.beginPath();
-    ctx.arc(rx, ry, 26, 0, Math.PI * 2);
+    ctx.arc(rx, ry, 31, 0, Math.PI * 2);
     ctx.stroke();
     ctx.setLineDash([]);
 
     ctx.beginPath();
-    ctx.moveTo(rx - 32, ry);
-    ctx.lineTo(rx - 22, ry);
-    ctx.moveTo(rx + 22, ry);
-    ctx.lineTo(rx + 32, ry);
-    ctx.moveTo(rx, ry - 32);
-    ctx.lineTo(rx, ry - 22);
-    ctx.moveTo(rx, ry + 22);
-    ctx.lineTo(rx, ry + 32);
+    ctx.moveTo(rx - 38, ry);
+    ctx.lineTo(rx - 26, ry);
+    ctx.moveTo(rx + 26, ry);
+    ctx.lineTo(rx + 38, ry);
+    ctx.moveTo(rx, ry - 38);
+    ctx.lineTo(rx, ry - 26);
+    ctx.moveTo(rx, ry + 26);
+    ctx.lineTo(rx, ry + 38);
     ctx.stroke();
     ctx.restore();
   }
@@ -1257,6 +1366,8 @@
     const isGame = e.detail?.tab === "game";
     game.activeTab = isGame;
     if (isGame) {
+      syncPilotInput();
+      fetchGlobalHighScore();
       requestAnimationFrame(() => {
         resizeCanvas();
         if (game.phase === "playing" || game.phase === "crashing") {

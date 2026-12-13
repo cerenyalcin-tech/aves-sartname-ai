@@ -58,34 +58,34 @@ def find_initial_pdf() -> Optional[Path]:
     return pdfs[0] if pdfs else None
 
 
-def load_team_knowledge() -> list[dict[str, Any]]:
-    with _knowledge_lock:
-        if not KNOWLEDGE_FILE.exists():
-            return []
-        try:
-            raw = json.loads(KNOWLEDGE_FILE.read_text(encoding="utf-8"))
-            if not isinstance(raw, list):
-                return []
-            raw.sort(key=lambda item: item.get("created_at", ""), reverse=True)
-            return raw
-        except Exception as exc:
-            logger.warning("team_knowledge.json okunamadı: %s", exc)
-            return []
-
-
-def save_team_knowledge(items: list[dict[str, Any]]) -> None:
-    with _knowledge_lock:
-        DATA_DIR.mkdir(parents=True, exist_ok=True)
-        tmp_path = KNOWLEDGE_FILE.with_suffix(".json.tmp")
-        tmp_path.write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
-        tmp_path.replace(KNOWLEDGE_FILE)
+def migrate_legacy_knowledge_json() -> None:
+    """One-time migration if legacy data/team_knowledge.json exists and SQLite table is empty."""
+    if not KNOWLEDGE_FILE.exists():
+        return
+    if team_db.list_knowledge():
+        return
+    try:
+        raw = json.loads(KNOWLEDGE_FILE.read_text(encoding="utf-8"))
+        if isinstance(raw, list):
+            for entry in raw:
+                if isinstance(entry, dict) and entry.get("author") and entry.get("content"):
+                    team_db.add_knowledge(
+                        item_id=str(entry.get("id") or uuid.uuid4()),
+                        author=str(entry["author"]).strip()[:60],
+                        content=str(entry["content"]).strip()[:2000],
+                        created_at=str(entry.get("created_at") or ""),
+                    )
+    except Exception as exc:
+        logger.warning("Legacy team_knowledge.json aktarılamadı: %s", exc)
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    knowledge_items = load_team_knowledge()
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    migrate_legacy_knowledge_json()
+    knowledge_items = team_db.list_knowledge()
     rag_engine.set_team_knowledge(knowledge_items)
-    logger.info("Takım hafızası yüklendi: %d kayıt.", len(knowledge_items))
+    logger.info("Takım hafızası SQLite'tan yüklendi: %d kayıt.", len(knowledge_items))
     initial_pdf = find_initial_pdf()
     if initial_pdf:
         try:
@@ -143,6 +143,12 @@ class ChatRequest(BaseModel):
 class KnowledgeCreateRequest(BaseModel):
     author: str = Field(..., min_length=1, max_length=60)
     content: str = Field(..., min_length=1, max_length=2000)
+
+
+class HighScoreRequest(BaseModel):
+    username: str = Field(default="AVES Pilot", max_length=40)
+    score: int = Field(..., ge=0, le=1_000_000)
+    lock_ons: int = Field(default=0, ge=0, le=10_000)
 
 
 class TeachRequest(BaseModel):
@@ -205,7 +211,7 @@ async def upload_pdf(file: UploadFile = File(...)):
 
 @app.get("/api/knowledge")
 async def list_knowledge():
-    items = load_team_knowledge()
+    items = team_db.list_knowledge()
     rag_engine.set_team_knowledge(items)
     return {"items": items, "count": len(items)}
 
@@ -219,28 +225,38 @@ async def create_knowledge(req: KnowledgeCreateRequest):
     if not content:
         raise HTTPException(status_code=400, detail="Lütfen öğretilecek bilgiyi girin.")
 
-    entry = {
-        "id": str(uuid.uuid4()),
-        "author": author,
-        "content": content,
-        "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-    }
-    items = load_team_knowledge()
-    items.insert(0, entry)
-    save_team_knowledge(items)
+    entry = team_db.add_knowledge(
+        item_id=str(uuid.uuid4()),
+        author=author,
+        content=content,
+    )
+    items = team_db.list_knowledge()
     rag_engine.set_team_knowledge(items)
     return {"item": entry, "count": len(items)}
 
 
 @app.delete("/api/knowledge/{item_id}")
 async def delete_knowledge(item_id: str):
-    items = load_team_knowledge()
-    filtered = [item for item in items if item.get("id") != item_id]
-    if len(filtered) == len(items):
+    deleted = team_db.delete_knowledge(item_id)
+    if not deleted:
         raise HTTPException(status_code=404, detail="Kayıt bulunamadı.")
-    save_team_knowledge(filtered)
-    rag_engine.set_team_knowledge(filtered)
-    return {"deleted": True, "id": item_id, "count": len(filtered)}
+    items = team_db.list_knowledge()
+    rag_engine.set_team_knowledge(items)
+    return {"deleted": True, "id": item_id, "count": len(items)}
+
+
+@app.get("/api/game/highscore")
+async def get_game_highscore():
+    return team_db.get_top_highscore()
+
+
+@app.post("/api/game/highscore")
+async def post_game_highscore(req: HighScoreRequest):
+    return team_db.submit_highscore(
+        username=req.username,
+        score=req.score,
+        lock_ons=req.lock_ons,
+    )
 
 
 @app.post("/api/chat")

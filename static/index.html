@@ -233,6 +233,10 @@
               <p class="game-hint">
                 Parmağınla sürükle veya fare / ok tuşlarıyla yönlendir. Rakip İHA'lara kilitlen, sınır ve HSS ihlallerinden kaçın.
               </p>
+              <div class="game-pilot-field">
+                <label for="gamePilotInput">Pilot Adı (Rekor için)</label>
+                <input id="gamePilotInput" type="text" maxlength="40" placeholder="AVES Pilot" />
+              </div>
               <div class="game-legend">
                 <div class="legend-item"><span class="legend-dot lock"></span> Kilitlenme: +500 / Hatalı: -30</div>
                 <div class="legend-item"><span class="legend-dot qr"></span> Kamikaze QR: +300</div>
@@ -247,6 +251,7 @@
             <div class="game-overlay-card">
               <div class="welcome-pill">GÖREV RAPORU</div>
               <h2>Uçuş Sonlandı</h2>
+              <div id="goNewRecord" class="gameover-record hidden"></div>
               <div id="goCause" class="gameover-cause">Uçuş tamamlandı</div>
               <div class="gameover-stats">
                 <div class="go-stat">
@@ -290,29 +295,37 @@
         </button>
       </div>
       <div class="modal-body knowledge-modal-body">
-        <form id="knowledgeForm" class="knowledge-form" autocomplete="off">
-          <div class="form-field">
-            <label for="knowledgeAuthorInput">Adın</label>
-            <input id="knowledgeAuthorInput" type="text" required maxlength="60" placeholder="Örn: Ceren" />
-          </div>
-          <div class="form-field">
-            <label for="knowledgeContentInput">Öğretilecek Bilgi / Kural</label>
-            <textarea
-              id="knowledgeContentInput"
-              rows="3"
-              required
-              maxlength="2000"
-              placeholder="Örn: Yansıtıcı yüzeyler kilitlenme kamerasını bozduğu için teknik kontrolden geçemez."
-            ></textarea>
-          </div>
-          <button id="knowledgeSaveBtn" type="submit" class="auth-submit-btn">Kaydet ve Öğret</button>
-        </form>
+        <div class="knowledge-tabs" role="tablist" aria-label="AI'ya Öğret Sekmeleri">
+          <button id="kTabAdd" class="knowledge-tab active" type="button" role="tab" aria-selected="true" data-ktab="add">
+            Bilgi Ekle
+          </button>
+          <button id="kTabList" class="knowledge-tab" type="button" role="tab" aria-selected="false" data-ktab="list">
+            Öğrenilenler (<span id="knowledgeTabCount">0</span>)
+          </button>
+        </div>
 
-        <div class="knowledge-list-section">
-          <div class="knowledge-list-header">
-            <span>Öğretilen Bilgiler</span>
-            <span id="knowledgeListCount" class="knowledge-list-count">0 kayıt</span>
-          </div>
+        <div id="knowledgeAddPane">
+          <form id="knowledgeForm" class="knowledge-form" autocomplete="off">
+            <div class="form-field">
+              <label for="knowledgeAuthorInput">Adın</label>
+              <input id="knowledgeAuthorInput" type="text" required maxlength="60" placeholder="Örn: Ceren" />
+            </div>
+            <div class="form-field">
+              <label for="knowledgeContentInput">Öğretilecek Bilgi / Kural</label>
+              <textarea
+                id="knowledgeContentInput"
+                rows="3"
+                required
+                maxlength="2000"
+                placeholder="Örn: Yansıtıcı yüzeyler kilitlenme kamerasını bozduğu için teknik kontrolden geçemez."
+              ></textarea>
+            </div>
+            <div id="knowledgeFeedback" class="knowledge-feedback hidden" role="status"></div>
+            <button id="knowledgeSaveBtn" type="submit" class="auth-submit-btn">Kaydet ve Öğret</button>
+          </form>
+        </div>
+
+        <div id="knowledgeListPane" class="knowledge-list-section hidden">
           <div id="knowledgeList" class="knowledge-list"></div>
         </div>
       </div>

@@ -42,12 +42,17 @@
   const knowledgeCountBadge = document.getElementById("knowledgeCountBadge");
   const knowledgeModal = document.getElementById("knowledgeModal");
   const closeKnowledgeModal = document.getElementById("closeKnowledgeModal");
+  const kTabAdd = document.getElementById("kTabAdd");
+  const kTabList = document.getElementById("kTabList");
+  const knowledgeTabCount = document.getElementById("knowledgeTabCount");
+  const knowledgeAddPane = document.getElementById("knowledgeAddPane");
+  const knowledgeListPane = document.getElementById("knowledgeListPane");
   const knowledgeForm = document.getElementById("knowledgeForm");
   const knowledgeAuthorInput = document.getElementById("knowledgeAuthorInput");
   const knowledgeContentInput = document.getElementById("knowledgeContentInput");
+  const knowledgeFeedback = document.getElementById("knowledgeFeedback");
   const knowledgeSaveBtn = document.getElementById("knowledgeSaveBtn");
   const knowledgeListEl = document.getElementById("knowledgeList");
-  const knowledgeListCount = document.getElementById("knowledgeListCount");
 
   let deferredInstallPrompt = null;
   let toastTimer = null;
@@ -600,13 +605,39 @@
     }
   }
 
-  // --- Team Knowledge Base ("Bilgi Öğret") ---
+  // --- Team Knowledge Base ("AI'ya Öğret" + "Öğrenilenler") ---
   function formatTrDate(isoStr) {
     if (!isoStr) return "";
     const d = new Date(isoStr);
     if (Number.isNaN(d.getTime())) return isoStr.slice(0, 10);
     return d.toLocaleDateString("tr-TR", { day: "2-digit", month: "2-digit", year: "numeric" });
   }
+
+  function setKnowledgeFeedback(msg, type) {
+    if (!knowledgeFeedback) return;
+    if (!msg) {
+      knowledgeFeedback.classList.add("hidden");
+      return;
+    }
+    knowledgeFeedback.textContent = msg;
+    knowledgeFeedback.className = `knowledge-feedback ${type}`;
+  }
+
+  function switchKnowledgeTab(tab) {
+    const isAdd = tab === "add";
+    kTabAdd.classList.toggle("active", isAdd);
+    kTabAdd.setAttribute("aria-selected", String(isAdd));
+    kTabList.classList.toggle("active", !isAdd);
+    kTabList.setAttribute("aria-selected", String(!isAdd));
+    knowledgeAddPane.classList.toggle("hidden", !isAdd);
+    knowledgeListPane.classList.toggle("hidden", isAdd);
+    if (!isAdd) {
+      fetchKnowledge(true);
+    }
+  }
+
+  kTabAdd.addEventListener("click", () => switchKnowledgeTab("add"));
+  kTabList.addEventListener("click", () => switchKnowledgeTab("list"));
 
   function updateKnowledgeCount(count) {
     if (count > 0) {
@@ -615,7 +646,9 @@
     } else {
       knowledgeCountBadge.classList.add("hidden");
     }
-    knowledgeListCount.textContent = `${count} kayıt`;
+    if (knowledgeTabCount) {
+      knowledgeTabCount.textContent = String(count);
+    }
   }
 
   function renderKnowledgeList(items) {
@@ -625,7 +658,7 @@
     if (items.length === 0) {
       const empty = document.createElement("div");
       empty.className = "team-empty";
-      empty.textContent = "Henüz öğretilen bilgi yok. İlk saha notunu veya mail grubu güncellemesini yukarıdan ekleyebilirsin.";
+      empty.textContent = "Henüz öğrenilen bilgi yok. Bilgi Ekle sekmesinden ilk kuralı veya saha notunu ekleyebilirsin.";
       knowledgeListEl.appendChild(empty);
       return;
     }
@@ -644,7 +677,7 @@
 
       const pill = document.createElement("span");
       pill.className = "knowledge-author-pill";
-      pill.textContent = `${item.author} • ${formatTrDate(item.created_at)}`;
+      pill.textContent = `Öğreten: ${item.author} • ${formatTrDate(item.created_at)}`;
       footer.appendChild(pill);
 
       const delBtn = document.createElement("button");
@@ -652,7 +685,7 @@
       delBtn.className = "knowledge-delete-btn";
       delBtn.title = "Bilgiyi sil";
       delBtn.setAttribute("aria-label", "Bilgiyi sil");
-      delBtn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>`;
+      delBtn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg><span>Sil</span>`;
       delBtn.addEventListener("click", () => deleteKnowledgeItem(item.id));
       footer.appendChild(delBtn);
 
@@ -663,8 +696,8 @@
 
   async function fetchKnowledge(renderList = false) {
     try {
-      const res = await fetch("/api/knowledge");
-      if (!res.ok) return;
+      const res = await fetch("/api/knowledge", { cache: "no-store" });
+      if (!res.ok) throw new Error("Öğrenilen bilgiler alınamadı.");
       const data = await res.json();
       const items = data.items || [];
       if (renderList) {
@@ -672,7 +705,11 @@
       } else {
         updateKnowledgeCount(items.length);
       }
-    } catch (_err) {}
+    } catch (err) {
+      if (renderList) {
+        knowledgeListEl.textContent = `Hata: ${err.message}`;
+      }
+    }
   }
 
   function openKnowledgeModal() {
@@ -680,18 +717,23 @@
     if (!knowledgeAuthorInput.value.trim() && savedName) {
       knowledgeAuthorInput.value = savedName;
     }
+    setKnowledgeFeedback("", "");
+    switchKnowledgeTab("add");
     knowledgeModal.classList.remove("hidden");
     fetchKnowledge(true);
   }
 
   async function deleteKnowledgeItem(itemId) {
-    if (!window.confirm("Bu takım bilgisi silinsin mi?")) return;
+    if (!window.confirm("Bu takım bilgisi AI hafızasından silinsin mi?")) return;
     try {
-      const res = await fetch(`/api/knowledge/${encodeURIComponent(itemId)}`, { method: "DELETE" });
+      const res = await fetch(`/api/knowledge/${encodeURIComponent(itemId)}`, {
+        method: "DELETE",
+        cache: "no-store",
+      });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Silinemedi.");
-      showToast("Bilgi takım hafızasından silindi.");
-      fetchKnowledge(true);
+      showToast("Bilgi AI hafızasından silindi.");
+      await fetchKnowledge(true);
     } catch (err) {
       showToast(err.message, true);
     }
@@ -704,15 +746,24 @@
 
   knowledgeForm.addEventListener("submit", async (e) => {
     e.preventDefault();
+    setKnowledgeFeedback("", "");
     const author = knowledgeAuthorInput.value.trim();
     const content = knowledgeContentInput.value.trim();
-    if (!author || !content) return;
+    if (!author) {
+      setKnowledgeFeedback("Lütfen adınızı girin.", "error");
+      return;
+    }
+    if (!content) {
+      setKnowledgeFeedback("Lütfen öğretilecek bilgiyi girin.", "error");
+      return;
+    }
 
     knowledgeSaveBtn.disabled = true;
     try {
       const res = await fetch("/api/knowledge", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        cache: "no-store",
         body: JSON.stringify({ author, content }),
       });
       const data = await res.json();
@@ -720,9 +771,11 @@
 
       localStorage.setItem("aves_username", author);
       knowledgeContentInput.value = "";
-      showToast("Yeni bilgi yapay zekaya öğretildi!");
-      fetchKnowledge(true);
+      setKnowledgeFeedback("Kaydedildi ve AI hafızasına eklendi.", "success");
+      showToast("Kaydedildi ve AI hafızasına eklendi.");
+      await fetchKnowledge(true);
     } catch (err) {
+      setKnowledgeFeedback(`Hata: ${err.message}`, "error");
       showToast(err.message, true);
     } finally {
       knowledgeSaveBtn.disabled = false;
