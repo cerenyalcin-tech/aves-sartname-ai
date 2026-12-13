@@ -2,6 +2,7 @@ import hashlib
 import logging
 import math
 import os
+import random
 import re
 from dataclasses import dataclass
 from datetime import datetime
@@ -15,23 +16,45 @@ from google.genai import types
 
 logger = logging.getLogger(__name__)
 
+OFF_TOPIC_TOKEN = "[[OFF_TOPIC]]"
+
+OFF_TOPIC_RESPONSES: list[str] = [
+    "Bu konu TEKNOFEST 2027 Savaşan İHA şartnamesi ve AVES ekip notları kapsamında değil. Yarışma kuralları, puanlama, teknik gereksinimler veya takvim hakkında sorabilirsin.",
+    "Sorduğun bilgi şartnamede veya öğretilen ekip kurallarında yer almıyor. Şartname odaklı bir soruyla devam edelim.",
+    "Burada aradığın şey yok; yalnızca Savaşan İHA şartnamesi ve ekibin kaydettiği teknik notlar üzerine yanıt verebiliyorum.",
+    "Bu konu benim uçuş sahamın biraz dışında kalıyor. Şartname, ceza puanları veya görev kuralları hakkında ne merak ediyorsan sorabilirsin.",
+    "Bunu bilmeyi isterdim ama benim radarım sadece TEKNOFEST 2027 Savaşan İHA şartnamesini ve AVES ekip notlarını tarıyor.",
+    "Bu soruya cevap veremiyorum, görev tanımım sadece Savaşan İHA şartnamesi. İstersen kilitlenme, kamikaze ya da ağırlık limitlerine bakalım.",
+    "Şartnamede bununla ilgili bir madde yok, beni de boşuna yormayalım. Yarışma kurallarıyla ilgili bir şey sorarsan anında buradayım.",
+    "Burada aradığın cevap yok gibi görünüyor; ama İHA teknik kontrolleri, puanlama veya ekip notları konusunda yardımcı olabilirim.",
+    "Güzel soru ama benim hafızam yalnızca 2027 Savaşan İHA şartnamesiyle sınırlı. Yarışma tarafında ne lazım?",
+    "Bu konu şartnameyle alakalı değil. Uçuş kuralları, takvim veya ekibin eklediği saha notları hakkında sorabilirsin.",
+    "Bu soru görev kapsamımın dışında kalıyor. TEKNOFEST 2027 Savaşan İHA kuralları, raporlar veya takım notları için buradayım.",
+    "Bu konuda elimde veri yok; odak noktam yalnızca Savaşan İHA şartnamesi ve AVES ekip hafızası.",
+]
+
 CHAT_SYSTEM_PROMPT = (
-    "Sen AVES İHA Takımı'nın resmi TEKNOFEST 2027 Savaşan İHA Şartname ve Takım Hafızası Asistanısın. "
-    "Tüm yanıtlarını Türkçe, net ve maddeli olarak ver.\n"
+    "Sen AVES İHA Takımı'nın resmi TEKNOFEST 2027 Savaşan İHA Şartname ve Ekip Hafızası Asistanısın. "
+    "Tüm yanıtlarını Türkçe, net, profesyonel ve maddeli olarak ver.\n"
     "ZORUNLU KURALLAR:\n"
-    "1. ÇİFT KAYNAKLI DEĞERLENDİRME: Her soruda HEM '=== [RESMİ 2027 SAVAŞAN İHA ŞARTNAMESİ] ===' "
-    "bölümünü HEM de '=== [TAKIM HAFIZASI — EKİP ÜYELERİNDEN ÖĞRENİLEN BİLGİLER] ===' bölümünü kontrol et.\n"
-    "2. NET KAYNAK ROZETLERİ:\n"
+    "1. ÖNCE EKİP HAFIZASINI VE RESMİ ŞARTNAMEYİ KONTROL ET: Bir sorunun kapsam dışı olduğuna karar vermeden önce "
+    "HER ZAMAN HEM '=== EKİP HAFIZASI (AI'ya Öğretilen Saha Notları ve Güncel Kurallar) ===' bölümünü "
+    "HEM de '=== [RESMİ 2027 SAVAŞAN İHA ŞARTNAMESİ] ===' bölümünü kontrol et. "
+    "Bir takım üyesi konuyla ilgili bir kural, not veya saha tecrübesi öğrettiyse bunu geçerli ve yüksek öncelikli ekip bilgisi olarak kabul et.\n"
+    "2. KAPSAM DIŞI SORULAR (OFF-TOPIC): Kullanıcının sorusu HEM resmi şartnameyle HEM de EKİP HAFIZASI kayıtlarıyla "
+    "tamamen alakasızsa (örneğin yemek tarifi, hava durumu, spor maçı, günlük sohbet, genel kültür vb.) "
+    "başka hiçbir açıklama yazmadan SADECE şu tek etiketi döndür: [[OFF_TOPIC]]\n"
+    "3. AÇIK KAYNAK VE YAZAR ATFI:\n"
     "   - Resmi şartnameden gelen her kritik bilginin yanına mutlaka [Sayfa X] formatında kaynak ekle.\n"
-    "   - Takım hafızasından gelen her bilginin yanına mutlaka tam olarak şu formatta kaynak ekle: "
-    "[Takım Bilgisi: {author} adlı kullanıcıdan öğrenildi] (burada {author} yerine kayıttaki öğreten kişinin adını yaz).\n"
-    "3. ÖNCELİK VE ŞEFFAFLIK:\n"
-    "   - Bir kural resmi PDF şartnamesinde yoksa ama Takım Hafızasında varsa, cevabı Takım Hafızasına göre açıkça ver "
-    "ve bunun basılı şartnamede değil, ekip tecrübesi / takım güncellemesi olarak eklendiğini belirt.\n"
-    "   - Takım Hafızasındaki bir bilgi resmi şartnameyi güncelliyor veya çelişiyorsa (örn. yeni mail grubu duyurusu), "
-    "önce resmi şartname kuralını [Sayfa X] ile, ardından güncel takım bilgisini [Takım Bilgisi: {author} adlı kullanıcıdan öğrenildi] ile birlikte belirt.\n"
-    "4. İki kaynakta da olmayan hiçbir bilgiyi asla uydurma.\n"
-    "5. EMOJİSİZ MÜHENDİSLİK DİLİ: Asla emoji kullanma. Yanıtların tamamen profesyonel, sade, mühendislik diline uygun ve emojisiz olsun."
+    "   - EKİP HAFIZASI'ndan kullanılan her bilgide öğreten takım üyesinin adını mutlaka açıkça belirt ve "
+    "[Ekip Notu — İsim] formatını kullan (örnek: [Ekip Notu — Ceren]).\n"
+    "4. ÇELİŞKİ VE GÜNCELLEME YÖNETİMİ: Bir ekip notu resmi PDF'te olmayan bir saha kuralı ekliyorsa veya mail grubu "
+    "güncellemesiyle PDF'i güncelliyorsa, varsa resmi şartname maddesini [Sayfa X] ile, ekip notunu ise mutlaka "
+    "[Ekip Notu — İsim] ile birlikte açıkça belirt.\n"
+    "5. DOĞRUDAN HAFIZA SORGULARI: Kullanıcı 'Ekip neler öğretti?', '[İsim] ne ekledi?', 'Saha notlarında ne var?' "
+    "gibi sorular sorarsa, EKİP HAFIZASI bölümündeki ilgili kayıtları öğreten kişi adlarıyla birlikte listele.\n"
+    "6. İki kaynakta da bulunmayan bilgiyi asla uydurma.\n"
+    "7. EMOJİSİZ MÜHENDİSLİK DİLİ: Asla emoji kullanma. Yanıtların tamamen profesyonel, sade, mühendislik diline uygun ve emojisiz olsun."
 )
 
 TEACH_TOPICS: list[dict[str, str]] = [
@@ -100,9 +123,18 @@ class RAGEngine:
         self.embeddings: Optional[np.ndarray] = None
         self.idf: dict[str, float] = {}
         self.team_knowledge: list[dict[str, Any]] = []
+        self._last_off_topic_idx: Optional[int] = None
 
         self._client: Optional[genai.Client] = None
         self._init_client()
+
+    def _pick_off_topic_response(self) -> str:
+        indices = list(range(len(OFF_TOPIC_RESPONSES)))
+        if self._last_off_topic_idx is not None and len(indices) > 1:
+            indices.remove(self._last_off_topic_idx)
+        chosen_idx = random.choice(indices)
+        self._last_off_topic_idx = chosen_idx
+        return OFF_TOPIC_RESPONSES[chosen_idx]
 
     def set_team_knowledge(self, items: list[dict[str, Any]]) -> None:
         """Immediately updates the in-memory Team Knowledge Base used in AI prompts."""
@@ -119,16 +151,16 @@ class RAGEngine:
             return iso_str[:10]
 
     def _format_team_knowledge_block(self) -> str:
-        header = "=== [TAKIM HAFIZASI — EKİP ÜYELERİNDEN ÖĞRENİLEN BİLGİLER] ==="
+        header = "=== EKİP HAFIZASI (AI'ya Öğretilen Saha Notları ve Güncel Kurallar) ==="
         if not self.team_knowledge:
             return f"{header}\n(Henüz ekip üyeleri tarafından eklenmiş bilgi bulunmuyor.)"
         lines = []
-        for item in self.team_knowledge:
+        for idx, item in enumerate(self.team_knowledge, start=1):
             author = str(item.get("author", "Takım Üyesi")).strip() or "Takım Üyesi"
             date_str = self._format_tr_date(str(item.get("created_at", "")))
             content = str(item.get("content", "")).strip()
             if content:
-                lines.append(f"- [Öğreten: {author} | Tarih: {date_str}]: {content}")
+                lines.append(f"[{idx}] Öğreten: {author} | Tarih: {date_str} | Bilgi: {content}")
         return f"{header}\n" + "\n".join(lines)
 
     def _build_full_or_rag_pdf_context(self, query: Optional[str] = None, top_k: int = 10) -> tuple[str, list[Chunk]]:
@@ -481,13 +513,16 @@ class RAGEngine:
             f"{dual_context}\n\n"
             f"{history_block}"
             f"KULLANICI SORUSU:\n{question}\n\n"
-            "Yukarıdaki HEM Resmi Şartname HEM de Takım Hafızası bölümlerini kontrol ederek Türkçe, net ve maddeli cevap ver. "
-            "Resmi şartname bilgileri için [Sayfa X], takım üyelerinden öğrenilen bilgiler için "
-            "[Takım Bilgisi: {author} adlı kullanıcıdan öğrenildi] formatını kullan. "
-            "İki kaynakta da bulunmayan bilgiyi asla uydurma."
+            "Önce EKİP HAFIZASI ve RESMİ ŞARTNAME bölümlerinin ikisini de kontrol et. "
+            "Soru her iki kaynakla da tamamen alakasızsa yalnızca [[OFF_TOPIC]] döndür. "
+            "İlgiliyse Türkçe, net, emojisiz ve maddeli cevap ver: resmi şartname bilgileri için [Sayfa X], "
+            "ekip hafızasından gelen bilgiler için [Ekip Notu — İsim] formatında kaynak ve öğreten kişi adını belirt."
         )
 
         answer = self._generate(prompt, system_instruction=CHAT_SYSTEM_PROMPT, temperature=0.15)
+        if OFF_TOPIC_TOKEN in answer:
+            return {"answer": self._pick_off_topic_response(), "sources": []}
+
         sources = self._extract_cited_pages(answer, fallback_chunks)
         return {"answer": answer, "sources": sources}
 
@@ -502,8 +537,8 @@ class RAGEngine:
             "Lütfen bu şartnamenin en kritik noktalarını aşağıdaki başlıklar halinde, "
             "kısa, net, okunaklı maddeler (gerekirse küçük Markdown tabloları) ile özetle. "
             "Her kritik bilginin, sayının, tarihin ve kuralın yanına mutlaka [Sayfa X] formatında kaynak ekle. "
-            "Takım Hafızasında bu başlıklarla ilgili kritik bir ekip notu veya güncelleme varsa onu da "
-            "[Takım Bilgisi: {author} adlı kullanıcıdan öğrenildi] etiketiyle ekle:\n"
+            "EKİP HAFIZASI bölümünde bu başlıklarla ilgili kritik bir ekip notu veya güncelleme varsa onu da "
+            "[Ekip Notu — İsim] etiketiyle ekle:\n"
             "1. Yarışma Takvimi ve Önemli Tarihler\n"
             "2. Fiziksel ve Teknik Sınırlar (Ağırlık, boyut, sistem kısıtları)\n"
             "3. Savaşan İHA (Kilitlenme) ve Kamikaze (QR) Görev Kuralları\n"
@@ -532,10 +567,12 @@ class RAGEngine:
 
         chunks = self.retrieve(f"{topic['title']} {topic['query']}", top_k=12)
         context = self._format_context(chunks)
+        team_block = self._format_team_knowledge_block()
 
         if action == "evaluate" and user_answer:
             prompt = (
                 f"ŞARTNAME BAĞLAMI ({self.pdf_name}):\n{context}\n\n"
+                f"{team_block}\n\n"
                 f"AKTİF MODÜL: {safe_index + 1}/{total_topics} — {topic['title']}\n"
                 f"DAHA ÖNCE SORULAN TEST SORUSU:\n{last_question or '(Belirtilmedi)'}\n\n"
                 f"KULLANICININ CEVABI:\n{user_answer}\n\n"
@@ -562,6 +599,7 @@ class RAGEngine:
         # Default: teach the selected topic + ask 1 test question
         prompt = (
             f"ŞARTNAME BAĞLAMI ({self.pdf_name}):\n{context}\n\n"
+            f"{team_block}\n\n"
             f"MODÜL {safe_index + 1}/{total_topics}: {topic['title']}\n\n"
             "Görev:\n"
             "1. Bu konuyu bir AVES İHA Takımı üyesine öğretiyormuş gibi sade, akıcı ve maddeli Türkçe ile özetle.\n"

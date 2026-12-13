@@ -108,7 +108,11 @@
       const firstPage = (rawPages.match(/\d+/) || ["1"])[0];
       return `<button type="button" class="page-badge" data-page="${firstPage}" title="Sayfa ${firstPage} içeriğini görüntüle">[Sayfa ${rawPages.trim()}]</button>`;
     });
-    // Distinct [Takım Bilgisi: ...] emerald badges
+    // Distinct [Ekip Notu — ...] and [Takım Bilgisi: ...] emerald badges
+    html = html.replace(
+      /\[Ekip Notu\s*[—\-:]\s*([^\]]+)\]/gi,
+      '<span class="team-knowledge-badge">Ekip Notu — $1</span>'
+    );
     html = html.replace(
       /\[Takım Bilgisi:\s*([^\]]+)\]/gi,
       '<span class="team-knowledge-badge">Takım Bilgisi: $1</span>'

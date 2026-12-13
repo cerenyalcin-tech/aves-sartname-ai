@@ -262,6 +262,7 @@ async def post_game_highscore(req: HighScoreRequest):
 @app.post("/api/chat")
 async def chat(req: ChatRequest):
     try:
+        rag_engine.set_team_knowledge(team_db.list_knowledge())
         history_dicts = [t.model_dump() for t in req.history]
         return rag_engine.answer_question(req.message.strip(), history=history_dicts)
     except ValueError as exc:
@@ -276,6 +277,7 @@ async def chat(req: ChatRequest):
 @app.post("/api/summary")
 async def summary():
     try:
+        rag_engine.set_team_knowledge(team_db.list_knowledge())
         return rag_engine.generate_summary()
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -289,6 +291,7 @@ async def summary():
 @app.post("/api/teach")
 async def teach(req: TeachRequest):
     try:
+        rag_engine.set_team_knowledge(team_db.list_knowledge())
         return rag_engine.teach(
             action=req.action,
             topic_index=req.topic_index,
