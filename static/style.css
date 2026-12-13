@@ -1605,15 +1605,27 @@ body {
 .legend-dot.qr { background: var(--sky); }
 .legend-dot.danger { background: var(--danger); }
 
+.gameover-cause {
+  margin: 8px 0 12px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: #FEF2F2;
+  border: 1px solid #FECACA;
+  color: #B91C1C;
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
 .gameover-stats {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 8px;
-  margin: 14px 0 18px;
+  margin: 10px 0 16px;
 }
 
 .go-stat {
-  padding: 10px 6px;
+  padding: 9px 6px;
   border-radius: 12px;
   background: var(--bg-soft);
   border: 1px solid var(--border);
@@ -1630,6 +1642,10 @@ body {
 
 .go-stat strong {
   font-family: "Outfit", "Inter", sans-serif;
-  font-size: 18px;
+  font-size: 17px;
   color: var(--primary);
+}
+
+.go-stat strong.danger {
+  color: var(--danger);
 }

@@ -213,8 +213,8 @@
             <strong id="hudLocks" class="hud-value">0</strong>
           </div>
           <div class="hud-stat">
-            <span class="hud-label">Gövde</span>
-            <strong id="hudHull" class="hud-value">100%</strong>
+            <span class="hud-label">Ceza</span>
+            <strong id="hudPenalty" class="hud-value">0</strong>
           </div>
           <div class="hud-stat">
             <span class="hud-label">En Yüksek</span>
@@ -231,12 +231,12 @@
               <div class="welcome-pill">AVES SAVAŞAN İHA</div>
               <h2>Uçuş Testi</h2>
               <p class="game-hint">
-                Parmağınla sürükle veya fare / ok tuşlarıyla yönlendir. Rakip İHA'lara kilitlen, kırmızı hava savunma bölgelerinden kaçın.
+                Parmağınla sürükle veya fare / ok tuşlarıyla yönlendir. Rakip İHA'lara kilitlen, sınır ve HSS ihlallerinden kaçın.
               </p>
               <div class="game-legend">
-                <div class="legend-item"><span class="legend-dot lock"></span> Kilitlenme: +500</div>
-                <div class="legend-item"><span class="legend-dot qr"></span> QR Hedef: +300</div>
-                <div class="legend-item"><span class="legend-dot danger"></span> Kırmızı Bölge: Hasar</div>
+                <div class="legend-item"><span class="legend-dot lock"></span> Kilitlenme: +500 / Hatalı: -30</div>
+                <div class="legend-item"><span class="legend-dot qr"></span> Kamikaze QR: +300</div>
+                <div class="legend-item"><span class="legend-dot danger"></span> HSS: -5/sn • Sınır: -200 • Çarpışma: Kaza Kırım</div>
               </div>
               <button id="gameStartBtn" type="button" class="auth-submit-btn">Uçuşu Başlat</button>
             </div>
@@ -245,8 +245,9 @@
           <!-- Game Over Overlay -->
           <div id="gameOverOverlay" class="game-overlay hidden">
             <div class="game-overlay-card">
-              <div class="welcome-pill">GÖREV TAMAMLANDI</div>
+              <div class="welcome-pill">GÖREV RAPORU</div>
               <h2>Uçuş Sonlandı</h2>
+              <div id="goCause" class="gameover-cause">Uçuş tamamlandı</div>
               <div class="gameover-stats">
                 <div class="go-stat">
                   <span>Skor</span>
@@ -255,6 +256,10 @@
                 <div class="go-stat">
                   <span>Kilitlenme</span>
                   <strong id="goLocks">0</strong>
+                </div>
+                <div class="go-stat">
+                  <span>Ceza</span>
+                  <strong id="goPenalty">0</strong>
                 </div>
                 <div class="go-stat">
                   <span>En Yüksek</span>

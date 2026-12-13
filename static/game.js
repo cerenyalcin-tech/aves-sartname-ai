@@ -1,6 +1,29 @@
 (() => {
   const BEST_SCORE_KEY = "aves_flight_best_score";
   const LOCK_DURATION_SEC = 1.2;
+  const MAX_HSS_VIOLATION_SEC = 5.0;
+  const BOUNDARY_GRACE_SEC = 1.5;
+  const BOUNDARY_COOLDOWN_SEC = 2.5;
+  const CRASH_DURATION_SEC = 0.95;
+
+  const RIVAL_TEAMS = [
+    "İTÜ ATA",
+    "YTÜ LAGARİ",
+    "KTÜ CREATINY",
+    "ODTÜ KUZGUN",
+    "SAÜ SAİTEM",
+    "GTÜ AR-GE",
+    "GAZİ İHA",
+    "EGE İHA",
+    "SELÇUK İHA",
+    "KOCAELİ İHA",
+    "ULUDAĞ İHA",
+    "HACETTEPE İHA",
+    "DEÜ İHA",
+    "ESTÜ İHA",
+    "ÇUKUROVA İHA",
+    "ANKARA İHA",
+  ];
 
   const canvasWrap = document.getElementById("gameCanvasWrap");
   const canvas = document.getElementById("flightCanvas");
@@ -11,10 +34,13 @@
 
   const hudScore = document.getElementById("hudScore");
   const hudLocks = document.getElementById("hudLocks");
-  const hudHull = document.getElementById("hudHull");
+  const hudPenalty = document.getElementById("hudPenalty");
   const hudBest = document.getElementById("hudBest");
+
+  const goCause = document.getElementById("goCause");
   const goScore = document.getElementById("goScore");
   const goLocks = document.getElementById("goLocks");
+  const goPenalty = document.getElementById("goPenalty");
   const goBest = document.getElementById("goBest");
 
   if (!canvas || !canvasWrap) return;
@@ -24,41 +50,60 @@
   let height = 520;
   let dpr = Math.min(window.devicePixelRatio || 1, 2);
 
+  const ARENA_INSET = 22;
+
   const game = {
     activeTab: false,
-    running: false,
+    phase: "idle", // "idle" | "playing" | "crashing" | "gameover"
     rafId: null,
     lastTime: 0,
     elapsed: 0,
     gridOffset: 0,
     score: 0,
+    totalPenalty: 0,
     bestScore: parseInt(localStorage.getItem(BEST_SCORE_KEY) || "0", 10) || 0,
     locks: 0,
-    hull: 100,
+    hssViolationTime: 0,
+    hssTickTimer: 0,
+    outsideArenaTime: 0,
+    boundaryCooldown: 0,
     dangerFlash: 0,
-    penaltyTimer: 0,
+    shakeTime: 0,
+    crashTimer: 0,
+    crashCause: "",
+    hudToast: null, // { text, color, life }
     player: {
       x: 180,
       y: 380,
       targetX: 180,
       targetY: 380,
       vx: 0,
+      vy: 0,
       bank: 0,
+      angle: 0,
+      spinRate: 0,
+      scale: 1,
       trail: [],
     },
+    crashedRival: null,
     pointerActive: false,
     keys: { left: false, right: false, up: false, down: false },
     rivals: [],
     zones: [],
     qrTargets: [],
     pulses: [],
+    particles: [],
     floatTexts: [],
-    rivalSpawnTimer: 0.6,
-    zoneSpawnTimer: 2.4,
-    qrSpawnTimer: 5.5,
+    rivalSpawnTimer: 0.5,
+    zoneSpawnTimer: 2.5,
+    qrSpawnTimer: 5.2,
   };
 
   hudBest.textContent = String(game.bestScore);
+
+  function clamp(v, min, max) {
+    return Math.max(min, Math.min(max, v));
+  }
 
   function resizeCanvas() {
     const rect = canvasWrap.getBoundingClientRect();
@@ -70,30 +115,30 @@
     canvas.height = Math.round(height * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    if (!game.running) {
+    if (game.phase === "idle" || game.phase === "gameover") {
       game.player.x = width * 0.5;
       game.player.y = height * 0.74;
       game.player.targetX = game.player.x;
       game.player.targetY = game.player.y;
       renderFrame();
     } else {
-      game.player.x = clamp(game.player.x, 26, width - 26);
-      game.player.y = clamp(game.player.y, 48, height - 34);
-      game.player.targetX = clamp(game.player.targetX, 26, width - 26);
-      game.player.targetY = clamp(game.player.targetY, 48, height - 34);
+      game.player.x = clamp(game.player.x, 10, width - 10);
+      game.player.y = clamp(game.player.y, 14, height - 14);
+      game.player.targetX = clamp(game.player.targetX, 10, width - 10);
+      game.player.targetY = clamp(game.player.targetY, 14, height - 14);
     }
-  }
-
-  function clamp(v, min, max) {
-    return Math.max(min, Math.min(max, v));
   }
 
   function updateHud() {
     hudScore.textContent = String(Math.max(0, Math.floor(game.score)));
     hudLocks.textContent = String(game.locks);
-    const hullInt = Math.max(0, Math.ceil(game.hull));
-    hudHull.textContent = `${hullInt}%`;
-    hudHull.classList.toggle("danger", hullInt <= 35);
+    if (game.totalPenalty > 0) {
+      hudPenalty.textContent = `-${game.totalPenalty}`;
+      hudPenalty.classList.add("danger");
+    } else {
+      hudPenalty.textContent = "0";
+      hudPenalty.classList.remove("danger");
+    }
     hudBest.textContent = String(game.bestScore);
   }
 
@@ -101,23 +146,38 @@
     game.elapsed = 0;
     game.gridOffset = 0;
     game.score = 0;
+    game.totalPenalty = 0;
     game.locks = 0;
-    game.hull = 100;
+    game.hssViolationTime = 0;
+    game.hssTickTimer = 0;
+    game.outsideArenaTime = 0;
+    game.boundaryCooldown = 0;
     game.dangerFlash = 0;
-    game.penaltyTimer = 0;
+    game.shakeTime = 0;
+    game.crashTimer = 0;
+    game.crashCause = "";
+    game.hudToast = null;
+
     game.player.x = width * 0.5;
     game.player.y = height * 0.75;
     game.player.targetX = game.player.x;
     game.player.targetY = game.player.y;
     game.player.vx = 0;
+    game.player.vy = 0;
     game.player.bank = 0;
+    game.player.angle = 0;
+    game.player.spinRate = 0;
+    game.player.scale = 1;
     game.player.trail = [];
+
+    game.crashedRival = null;
     game.rivals = [];
     game.zones = [];
     game.qrTargets = [];
     game.pulses = [];
+    game.particles = [];
     game.floatTexts = [];
-    game.rivalSpawnTimer = 0.4;
+    game.rivalSpawnTimer = 0.45;
     game.zoneSpawnTimer = 2.6;
     game.qrSpawnTimer = 5.0;
     updateHud();
@@ -128,7 +188,7 @@
     resetState();
     startOverlay.classList.add("hidden");
     gameOverOverlay.classList.add("hidden");
-    game.running = true;
+    game.phase = "playing";
     game.lastTime = performance.now();
     scheduleNextFrame();
   }
@@ -140,8 +200,8 @@
     }
   }
 
-  function endGame() {
-    game.running = false;
+  function finishGameOver(causeText) {
+    game.phase = "gameover";
     stopLoop();
     const finalScore = Math.max(0, Math.floor(game.score));
     if (finalScore > game.bestScore) {
@@ -149,15 +209,73 @@
       localStorage.setItem(BEST_SCORE_KEY, String(game.bestScore));
     }
     updateHud();
+    goCause.textContent = causeText || "Uçuş sonlandı";
     goScore.textContent = String(finalScore);
     goLocks.textContent = String(game.locks);
+    goPenalty.textContent = game.totalPenalty > 0 ? `-${game.totalPenalty}` : "0";
+    goPenalty.classList.toggle("danger", game.totalPenalty > 0);
     goBest.textContent = String(game.bestScore);
     gameOverOverlay.classList.remove("hidden");
     renderFrame();
   }
 
+  function triggerCrashSequence(rival) {
+    game.phase = "crashing";
+    game.crashTimer = 0;
+    game.shakeTime = 0.22;
+    game.dangerFlash = 1.0;
+    game.crashCause = `KAZA KIRIM: ${rival.teamName} ile havada çarpışma`;
+
+    const ix = (game.player.x + rival.x) * 0.5;
+    const iy = (game.player.y + rival.y) * 0.5;
+
+    // Shockwave + flash ring
+    addPulse(ix, iy, 74, "#DC2626");
+    addPulse(ix, iy, 46, "#F97316");
+    addFloatText(ix, iy - 18, "KAZA KIRIM", "#DC2626");
+
+    // 22 vector sparks, debris shards, and smoke puffs
+    const sparkColors = ["#F97316", "#DC2626", "#0052CC", "#334155", "#64748B"];
+    for (let i = 0; i < 22; i++) {
+      const ang = (Math.PI * 2 * i) / 22 + (Math.random() - 0.5) * 0.35;
+      const spd = 65 + Math.random() * 160;
+      const isSmoke = i >= 15;
+      game.particles.push({
+        x: ix,
+        y: iy,
+        vx: Math.cos(ang) * (isSmoke ? spd * 0.32 : spd),
+        vy: Math.sin(ang) * (isSmoke ? spd * 0.32 : spd) - (isSmoke ? 18 : 0),
+        size: isSmoke ? 7 + Math.random() * 6 : 2.5 + Math.random() * 3.5,
+        rot: Math.random() * Math.PI * 2,
+        rotSpd: (Math.random() - 0.5) * 12,
+        color: isSmoke ? "#64748B" : sparkColors[i % sparkColors.length],
+        kind: isSmoke ? "smoke" : i % 2 === 0 ? "shard" : "spark",
+        life: isSmoke ? 0.85 + Math.random() * 0.25 : 0.55 + Math.random() * 0.35,
+        maxLife: 1.0,
+      });
+    }
+
+    // Initialize spiraling fall for player & collided rival
+    game.player.vx = (game.player.x >= rival.x ? 1 : -1) * (35 + Math.random() * 25);
+    game.player.vy = 95;
+    game.player.angle = game.player.bank;
+    game.player.spinRate = (game.player.x >= rival.x ? 1 : -1) * 7.5;
+    game.player.scale = 1.0;
+
+    game.crashedRival = {
+      x: rival.x,
+      y: rival.y,
+      vx: -game.player.vx * 0.9,
+      vy: 110,
+      angle: 0,
+      spinRate: -game.player.spinRate * 1.05,
+      scale: 1.0,
+      teamName: rival.teamName,
+    };
+  }
+
   function scheduleNextFrame() {
-    if (!game.running || !game.activeTab || document.hidden) {
+    if ((game.phase !== "playing" && game.phase !== "crashing") || !game.activeTab || document.hidden) {
       stopLoop();
       return;
     }
@@ -168,35 +286,46 @@
     return 1 + Math.min(game.score / 2200, 1.8);
   }
 
+  function pickUniqueTeamName() {
+    const activeNames = new Set(game.rivals.map((r) => r.teamName));
+    const available = RIVAL_TEAMS.filter((name) => !activeNames.has(name));
+    const pool = available.length > 0 ? available : RIVAL_TEAMS;
+    return pool[Math.floor(Math.random() * pool.length)];
+  }
+
   // --- Spawners ---
   function spawnRival() {
     const diff = difficultyFactor();
-    const margin = 38;
+    const margin = ARENA_INSET + 22;
     const baseX = margin + Math.random() * Math.max(40, width - margin * 2);
     game.rivals.push({
+      teamName: pickUniqueTeamName(),
       x: baseX,
       baseX,
       y: -30,
-      vy: 72 + Math.random() * 38 * diff,
-      amp: 24 + Math.random() * 36 * Math.min(diff, 1.5),
-      freq: 1.1 + Math.random() * 1.1 * Math.min(diff, 1.4),
+      vy: 68 + Math.random() * 34 * diff,
+      amp: 22 + Math.random() * 34 * Math.min(diff, 1.45),
+      freq: 1.05 + Math.random() * 1.05 * Math.min(diff, 1.35),
       phase: Math.random() * Math.PI * 2,
       lockProgress: 0,
+      wasLocking: false,
       locked: false,
     });
   }
 
   function spawnZone() {
     const diff = difficultyFactor();
-    const radius = 44 + Math.random() * 24;
-    const x = radius + Math.random() * Math.max(30, width - radius * 2);
-    const y = Math.max(radius + 20, Math.min(height * 0.62, radius + Math.random() * (height * 0.48)));
+    const radius = 42 + Math.random() * 22;
+    const minX = ARENA_INSET + radius;
+    const maxX = Math.max(minX + 10, width - ARENA_INSET - radius);
+    const x = minX + Math.random() * (maxX - minX);
+    const y = Math.max(ARENA_INSET + radius + 14, Math.min(height * 0.58, radius + Math.random() * (height * 0.45)));
     game.zones.push({
       x,
       y,
       radius,
-      vy: 30 + Math.random() * 22 * diff,
-      vx: (Math.random() - 0.5) * 26 * diff,
+      vy: 28 + Math.random() * 20 * diff,
+      vx: (Math.random() - 0.5) * 24 * diff,
       warnTime: 1.0,
       age: 0,
       active: false,
@@ -205,15 +334,14 @@
   }
 
   function spawnQrTarget() {
-    const margin = 42;
+    const margin = ARENA_INSET + 26;
     const x = margin + Math.random() * Math.max(40, width - margin * 2);
     game.qrTargets.push({
       x,
       y: -32,
-      vy: 96 + difficultyFactor() * 18,
+      vy: 92 + difficultyFactor() * 16,
       size: 28,
       pulse: 0,
-      collected: false,
     });
   }
 
@@ -222,12 +350,23 @@
   }
 
   function addFloatText(x, y, text, color) {
-    game.floatTexts.push({ x, y, text, color, life: 1.0, vy: -38 });
+    game.floatTexts.push({ x: clamp(x, 62, width - 62), y, text, color, life: 1.1, vy: -36 });
+  }
+
+  function setHudToast(text, color) {
+    game.hudToast = { text, color, life: 1.8 };
+  }
+
+  function applyPenalty(points, x, y, label) {
+    game.score = Math.max(0, game.score - points);
+    game.totalPenalty += points;
+    game.dangerFlash = Math.max(game.dangerFlash, 0.72);
+    addFloatText(x, y, label, "#DC2626");
   }
 
   // --- Update Loop ---
   function tick(now) {
-    if (!game.running || !game.activeTab || document.hidden) {
+    if ((game.phase !== "playing" && game.phase !== "crashing") || !game.activeTab || document.hidden) {
       stopLoop();
       return;
     }
@@ -235,35 +374,139 @@
     const dt = Math.min((now - game.lastTime) / 1000, 0.05);
     game.lastTime = now;
 
-    update(dt);
+    if (game.phase === "playing") {
+      updatePlaying(dt);
+    } else if (game.phase === "crashing") {
+      updateCrashing(dt);
+    }
+
     renderFrame();
 
-    if (game.running) {
+    if (game.phase === "playing" || game.phase === "crashing") {
       scheduleNextFrame();
     }
   }
 
-  function update(dt) {
-    const diff = difficultyFactor();
-    game.elapsed += dt;
-    game.gridOffset = (game.gridOffset + (115 * diff) * dt) % 44;
-    game.score += 12 * dt; // Passive survival flight points
-
-    if (game.dangerFlash > 0) {
-      game.dangerFlash = Math.max(0, game.dangerFlash - dt * 2.4);
+  function updateParticlesAndEffects(dt) {
+    for (let i = game.pulses.length - 1; i >= 0; i--) {
+      const p = game.pulses[i];
+      p.r += (p.maxR - p.r) * Math.min(1, dt * 8) + 28 * dt;
+      p.alpha -= dt * 2.0;
+      if (p.alpha <= 0) game.pulses.splice(i, 1);
     }
 
-    // Keyboard movement
+    for (let i = game.particles.length - 1; i >= 0; i--) {
+      const pt = game.particles[i];
+      pt.x += pt.vx * dt;
+      pt.y += pt.vy * dt;
+      if (pt.kind === "smoke") {
+        pt.size += 12 * dt;
+        pt.vx *= 0.96;
+      } else {
+        pt.vy += 90 * dt;
+        pt.rot += pt.rotSpd * dt;
+      }
+      pt.life -= dt;
+      if (pt.life <= 0) game.particles.splice(i, 1);
+    }
+
+    for (let i = game.floatTexts.length - 1; i >= 0; i--) {
+      const ft = game.floatTexts[i];
+      ft.y += ft.vy * dt;
+      ft.life -= dt * 1.05;
+      if (ft.life <= 0) game.floatTexts.splice(i, 1);
+    }
+
+    if (game.hudToast) {
+      game.hudToast.life -= dt;
+      if (game.hudToast.life <= 0) game.hudToast = null;
+    }
+
+    if (game.dangerFlash > 0) {
+      game.dangerFlash = Math.max(0, game.dangerFlash - dt * 2.2);
+    }
+    if (game.shakeTime > 0) {
+      game.shakeTime = Math.max(0, game.shakeTime - dt);
+    }
+  }
+
+  function updateCrashing(dt) {
+    game.crashTimer += dt;
+    game.gridOffset = (game.gridOffset + 65 * dt) % 44;
+
+    // Spiraling fall for AVES UAV
+    game.player.x += game.player.vx * dt;
+    game.player.y += game.player.vy * dt;
+    game.player.vy += 75 * dt;
+    game.player.angle += game.player.spinRate * dt;
+    game.player.scale = Math.max(0.52, 1.0 - (game.crashTimer / CRASH_DURATION_SEC) * 0.45);
+
+    // Emit dark smoke trail from falling player UAV
+    if (Math.random() < 0.75) {
+      game.particles.push({
+        x: game.player.x + (Math.random() - 0.5) * 6,
+        y: game.player.y + (Math.random() - 0.5) * 6,
+        vx: (Math.random() - 0.5) * 18,
+        vy: -16 - Math.random() * 14,
+        size: 5 + Math.random() * 4,
+        rot: 0,
+        rotSpd: 0,
+        color: "#475569",
+        kind: "smoke",
+        life: 0.55,
+        maxLife: 0.55,
+      });
+    }
+
+    // Spiraling fall for collided rival UAV
+    if (game.crashedRival) {
+      const cr = game.crashedRival;
+      cr.x += cr.vx * dt;
+      cr.y += cr.vy * dt;
+      cr.vy += 85 * dt;
+      cr.angle += cr.spinRate * dt;
+      cr.scale = Math.max(0.5, 1.0 - (game.crashTimer / CRASH_DURATION_SEC) * 0.48);
+
+      if (Math.random() < 0.65) {
+        game.particles.push({
+          x: cr.x + (Math.random() - 0.5) * 6,
+          y: cr.y + (Math.random() - 0.5) * 6,
+          vx: (Math.random() - 0.5) * 16,
+          vy: -14 - Math.random() * 14,
+          size: 4.5 + Math.random() * 4,
+          rot: 0,
+          rotSpd: 0,
+          color: "#64748B",
+          kind: "smoke",
+          life: 0.5,
+          maxLife: 0.5,
+        });
+      }
+    }
+
+    updateParticlesAndEffects(dt);
+
+    if (game.crashTimer >= CRASH_DURATION_SEC) {
+      finishGameOver(game.crashCause);
+    }
+  }
+
+  function updatePlaying(dt) {
+    const diff = difficultyFactor();
+    game.elapsed += dt;
+    game.gridOffset = (game.gridOffset + 110 * diff * dt) % 44;
+
+    // Keyboard steering
     const keySpeed = 340;
     if (game.keys.left) game.player.targetX -= keySpeed * dt;
     if (game.keys.right) game.player.targetX += keySpeed * dt;
     if (game.keys.up) game.player.targetY -= keySpeed * dt;
     if (game.keys.down) game.player.targetY += keySpeed * dt;
 
-    game.player.targetX = clamp(game.player.targetX, 26, width - 26);
-    game.player.targetY = clamp(game.player.targetY, 54, height - 34);
+    // Allow player to cross the inset flight boundary (up to 8px from canvas edge)
+    game.player.targetX = clamp(game.player.targetX, 8, width - 8);
+    game.player.targetY = clamp(game.player.targetY, 12, height - 12);
 
-    // Smooth easing toward target
     const prevX = game.player.x;
     const smooth = 1 - Math.exp(-15 * dt);
     game.player.x += (game.player.targetX - game.player.x) * smooth;
@@ -271,12 +514,35 @@
     game.player.vx = (game.player.x - prevX) / Math.max(dt, 0.001);
     const targetBank = clamp(game.player.vx / 480, -0.35, 0.35);
     game.player.bank += (targetBank - game.player.bank) * Math.min(1, dt * 12);
+    game.player.angle = game.player.bank;
+
+    // Flight Arena Boundary Check (-200 penalty after >1.5s outside)
+    if (game.boundaryCooldown > 0) {
+      game.boundaryCooldown = Math.max(0, game.boundaryCooldown - dt);
+    }
+    const isOutsideArena =
+      game.player.x < ARENA_INSET ||
+      game.player.x > width - ARENA_INSET ||
+      game.player.y < ARENA_INSET ||
+      game.player.y > height - ARENA_INSET;
+
+    if (isOutsideArena) {
+      game.outsideArenaTime += dt;
+      if (game.outsideArenaTime >= BOUNDARY_GRACE_SEC && game.boundaryCooldown <= 0) {
+        applyPenalty(200, game.player.x, game.player.y - 26, "SINIR İHLALİ -200");
+        setHudToast("UÇUŞ SINIRI İHLALİ (-200)", "#DC2626");
+        game.outsideArenaTime = 0;
+        game.boundaryCooldown = BOUNDARY_COOLDOWN_SEC;
+      }
+    } else {
+      game.outsideArenaTime = 0;
+    }
 
     // Contrail
     game.player.trail.push({ x: game.player.x, y: game.player.y + 14, alpha: 0.55 });
     for (let i = game.player.trail.length - 1; i >= 0; i--) {
       game.player.trail[i].y += 120 * dt;
-      game.player.trail[i].alpha -= dt * 1.4;
+      game.player.trail[i].alpha -= dt * 1.45;
       if (game.player.trail[i].alpha <= 0) game.player.trail.splice(i, 1);
     }
 
@@ -284,13 +550,13 @@
     game.rivalSpawnTimer -= dt;
     if (game.rivalSpawnTimer <= 0 && game.rivals.length < 4) {
       spawnRival();
-      game.rivalSpawnTimer = Math.max(1.05, 2.3 / diff);
+      game.rivalSpawnTimer = Math.max(1.15, 2.4 / diff);
     }
 
     game.zoneSpawnTimer -= dt;
     if (game.zoneSpawnTimer <= 0 && game.zones.length < 3) {
       spawnZone();
-      game.zoneSpawnTimer = Math.max(2.1, 4.4 / diff);
+      game.zoneSpawnTimer = Math.max(2.2, 4.5 / diff);
     }
 
     game.qrSpawnTimer -= dt;
@@ -299,51 +565,63 @@
       game.qrSpawnTimer = 6.5 + Math.random() * 3.5;
     }
 
-    // Forward targeting reticle center
+    // Forward targeting cone / reticle
     const reticleX = game.player.x;
     const reticleY = game.player.y - 118;
     const reticleRadius = 52;
 
-    // Update Rivals & Lock-On
+    // Update Rivals & Lock-On / False-Lock Penalty / Mid-Air Collision
     for (let i = game.rivals.length - 1; i >= 0; i--) {
       const r = game.rivals[i];
       r.y += r.vy * dt;
-      r.x = clamp(r.baseX + Math.sin(game.elapsed * r.freq + r.phase) * r.amp, 24, width - 24);
+      r.x = clamp(
+        r.baseX + Math.sin(game.elapsed * r.freq + r.phase) * r.amp,
+        ARENA_INSET + 14,
+        width - ARENA_INSET - 14
+      );
 
-      // Check lock-on cone/reticle
-      const dxR = r.x - reticleX;
-      const dyR = r.y - reticleY;
-      const inReticle = Math.hypot(dxR, dyR) <= reticleRadius;
-      // Also allow closer forward corridor tracking
-      const inCorridor =
-        Math.abs(r.x - game.player.x) <= 38 &&
-        r.y < game.player.y - 26 &&
-        r.y > game.player.y - 175;
-
-      if (inReticle || inCorridor) {
-        r.lockProgress += dt / LOCK_DURATION_SEC;
-        if (r.lockProgress >= 1) {
-          r.locked = true;
-          game.score += 500;
-          game.locks += 1;
-          addPulse(r.x, r.y, 64, "#059669");
-          addFloatText(r.x, r.y - 14, "+500 KİLİTLENME", "#059669");
-          game.rivals.splice(i, 1);
-          continue;
-        }
-      } else {
-        r.lockProgress = Math.max(0, r.lockProgress - dt * 0.65);
+      // Physical mid-air collision check
+      const distPlayer = Math.hypot(r.x - game.player.x, r.y - game.player.y);
+      if (distPlayer < 22) {
+        const collided = game.rivals.splice(i, 1)[0];
+        triggerCrashSequence(collided);
+        updateHud();
+        return;
       }
 
-      // Direct collision with rival UAV
-      const distPlayer = Math.hypot(r.x - game.player.x, r.y - game.player.y);
-      if (distPlayer < 24) {
-        game.hull -= 34;
-        game.dangerFlash = 1;
-        addPulse(r.x, r.y, 46, "#DC2626");
-        addFloatText(game.player.x, game.player.y - 20, "ÇARPIŞMA", "#DC2626");
-        game.rivals.splice(i, 1);
-        continue;
+      // Lock-on check (cannot lock onto same UAV twice — locked rivals are muted "VURULDU")
+      if (!r.locked) {
+        const inReticle = Math.hypot(r.x - reticleX, r.y - reticleY) <= reticleRadius;
+        const inCorridor =
+          Math.abs(r.x - game.player.x) <= 38 &&
+          r.y < game.player.y - 26 &&
+          r.y > game.player.y - 175;
+
+        if (inReticle || inCorridor) {
+          r.lockProgress += dt / LOCK_DURATION_SEC;
+          if (r.lockProgress > 0.35) {
+            r.wasLocking = true;
+          }
+          if (r.lockProgress >= 1) {
+            r.locked = true;
+            r.wasLocking = false;
+            r.lockProgress = 1;
+            game.score += 500;
+            game.locks += 1;
+            addPulse(r.x, r.y, 64, "#059669");
+            addFloatText(r.x, r.y - 16, "+500", "#059669");
+            setHudToast(`KİLİTLENDİ: ${r.teamName} (+500)`, "#059669");
+          }
+        } else {
+          // Lost target after >35% lock progress -> Hatalı Kilitlenme (-30)
+          if (r.wasLocking && r.lockProgress < 1) {
+            r.wasLocking = false;
+            r.lockProgress = 0;
+            applyPenalty(30, r.x, r.y - 14, "HATALI KİLİTLENME -30");
+          } else {
+            r.lockProgress = Math.max(0, r.lockProgress - dt * 0.8);
+          }
+        }
       }
 
       if (r.y > height + 40) {
@@ -351,7 +629,7 @@
       }
     }
 
-    // Update Air Defense Red Zones
+    // Update Air Defense Red Zones (-5 / second, 5.0s cumulative -> İHRAÇ)
     let insideRedZone = false;
     for (let i = game.zones.length - 1; i >= 0; i--) {
       const z = game.zones[i];
@@ -360,14 +638,14 @@
         z.active = true;
         z.y += z.vy * dt;
         z.x += z.vx * dt;
-        if (z.x < z.radius + 8 || z.x > width - z.radius - 8) {
+        if (z.x < ARENA_INSET + z.radius || z.x > width - ARENA_INSET - z.radius) {
           z.vx *= -1;
         }
       }
 
       if (z.active) {
         const d = Math.hypot(z.x - game.player.x, z.y - game.player.y);
-        if (d < z.radius + 10) {
+        if (d < z.radius + 8) {
           insideRedZone = true;
         }
       }
@@ -378,19 +656,23 @@
     }
 
     if (insideRedZone) {
-      game.hull -= 38 * dt;
-      game.dangerFlash = Math.max(game.dangerFlash, 0.75);
-      game.penaltyTimer -= dt;
-      if (game.penaltyTimer <= 0) {
-        game.score = Math.max(0, game.score - 5);
-        addFloatText(game.player.x, game.player.y - 22, "-5 İHLAL", "#DC2626");
-        game.penaltyTimer = 0.35;
+      game.hssViolationTime += dt;
+      game.hssTickTimer += dt;
+      game.dangerFlash = Math.max(game.dangerFlash, 0.72);
+      if (game.hssTickTimer >= 1.0) {
+        game.hssTickTimer -= 1.0;
+        applyPenalty(5, game.player.x, game.player.y - 24, "HSS İHLALİ -5");
+      }
+      if (game.hssViolationTime >= MAX_HSS_VIOLATION_SEC) {
+        updateHud();
+        finishGameOver("İHRAÇ — HSS İHLALİ (Yasaklı bölge süresi aşıldı)");
+        return;
       }
     } else {
-      game.penaltyTimer = 0;
+      game.hssTickTimer = 0;
     }
 
-    // Update Kamikaze QR Targets
+    // Update Kamikaze QR Targets (+300)
     for (let i = game.qrTargets.length - 1; i >= 0; i--) {
       const q = game.qrTargets[i];
       q.y += q.vy * dt;
@@ -399,8 +681,9 @@
       const d = Math.hypot(q.x - game.player.x, q.y - game.player.y);
       if (d < q.size * 0.9 + 14) {
         game.score += 300;
-        addPulse(q.x, q.y, 56, "#00B4D8");
-        addFloatText(q.x, q.y - 12, "+300 QR", "#0052CC");
+        addPulse(q.x, q.y, 58, "#00B4D8");
+        addFloatText(q.x, q.y - 14, "KAMİKAZE +300", "#0052CC");
+        setHudToast("KAMİKAZE QR GÖREVİ (+300)", "#0052CC");
         game.qrTargets.splice(i, 1);
         continue;
       }
@@ -410,44 +693,32 @@
       }
     }
 
-    // Update Visual Pulses
-    for (let i = game.pulses.length - 1; i >= 0; i--) {
-      const p = game.pulses[i];
-      p.r += (p.maxR - p.r) * Math.min(1, dt * 8) + 28 * dt;
-      p.alpha -= dt * 2.1;
-      if (p.alpha <= 0) game.pulses.splice(i, 1);
-    }
+    updateParticlesAndEffects(dt);
 
-    // Update Floating Texts
-    for (let i = game.floatTexts.length - 1; i >= 0; i--) {
-      const ft = game.floatTexts[i];
-      ft.y += ft.vy * dt;
-      ft.life -= dt * 1.15;
-      if (ft.life <= 0) game.floatTexts.splice(i, 1);
-    }
-
-    // Best score live tracking
     if (Math.floor(game.score) > game.bestScore) {
       game.bestScore = Math.floor(game.score);
     }
-
     updateHud();
-
-    if (game.hull <= 0) {
-      endGame();
-    }
   }
 
   // --- Rendering ---
   function renderFrame() {
-    ctx.clearRect(0, 0, width, height);
+    ctx.save();
 
-    // Clean light aviation background
+    // Micro screen shake on mid-air collision
+    if (game.shakeTime > 0) {
+      const intensity = (game.shakeTime / 0.22) * 7;
+      ctx.translate((Math.random() - 0.5) * intensity * 2, (Math.random() - 0.5) * intensity * 2);
+    }
+
+    ctx.clearRect(-12, -12, width + 24, height + 24);
+
+    // Clean aviation light background
     ctx.fillStyle = "#F8FAFC";
     ctx.fillRect(0, 0, width, height);
 
     // Subtle tactical scrolling grid
-    ctx.strokeStyle = "rgba(0, 82, 204, 0.065)";
+    ctx.strokeStyle = "rgba(0, 82, 204, 0.06)";
     ctx.lineWidth = 1;
     const step = 44;
     ctx.beginPath();
@@ -461,55 +732,88 @@
     }
     ctx.stroke();
 
-    // Draw Kamikaze QR Targets (ground layer)
+    // Flight Arena Boundary (Uçuş Sahası Sınırı)
+    drawArenaBoundary();
+
+    // Ground Kamikaze QR targets
     for (const q of game.qrTargets) {
       drawQrTarget(q);
     }
 
-    // Draw Air Defense No-Fly Zones
+    // Air Defense No-Fly Zones
     for (const z of game.zones) {
       drawZone(z);
     }
 
-    // Draw Forward Targeting Cone & Reticle
-    drawTargetingCone();
+    // Forward Targeting Cone (only while actively flying)
+    if (game.phase === "playing" || game.phase === "idle") {
+      drawTargetingCone();
+    }
 
-    // Draw Contrail
+    // Contrail
     for (let i = 1; i < game.player.trail.length; i++) {
       const a = game.player.trail[i - 1];
       const b = game.player.trail[i];
       ctx.strokeStyle = `rgba(0, 180, 216, ${Math.max(0, b.alpha * 0.55)})`;
-      ctx.lineWidth = 2.5;
+      ctx.lineWidth = 2.4;
       ctx.beginPath();
       ctx.moveTo(a.x, a.y);
       ctx.lineTo(b.x, b.y);
       ctx.stroke();
     }
 
-    // Draw Rival UAVs & Lock Rings
+    // Rival UAVs
     for (const r of game.rivals) {
       drawRival(r);
     }
 
-    // Draw AVES Player UAV
-    drawPlayerUav(game.player.x, game.player.y, game.player.bank);
+    // Crashing rival (if mid-air collision active)
+    if (game.crashedRival) {
+      drawCrashedRival(game.crashedRival);
+    }
 
-    // Draw Pulses
+    // AVES Player UAV
+    drawPlayerUav(game.player.x, game.player.y, game.player.angle, game.player.scale);
+
+    // Impact & Lock Pulses
     for (const p of game.pulses) {
       ctx.save();
       ctx.strokeStyle = p.color;
       ctx.globalAlpha = Math.max(0, p.alpha);
-      ctx.lineWidth = 2.5;
+      ctx.lineWidth = 2.4;
       ctx.beginPath();
       ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
     }
 
-    // Draw Floating Texts
+    // Crash Particles (sparks, debris shards, smoke puffs)
+    for (const pt of game.particles) {
+      ctx.save();
+      ctx.globalAlpha = clamp(pt.life / pt.maxLife, 0, 1);
+      ctx.translate(pt.x, pt.y);
+      if (pt.kind === "smoke") {
+        ctx.fillStyle = pt.color;
+        ctx.beginPath();
+        ctx.arc(0, 0, pt.size, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (pt.kind === "shard") {
+        ctx.rotate(pt.rot);
+        ctx.fillStyle = pt.color;
+        ctx.fillRect(-pt.size, -pt.size * 0.45, pt.size * 2, pt.size * 0.9);
+      } else {
+        ctx.fillStyle = pt.color;
+        ctx.beginPath();
+        ctx.arc(0, 0, pt.size * 0.6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // Floating Score / Penalty Popups
     for (const ft of game.floatTexts) {
       ctx.save();
-      ctx.globalAlpha = Math.max(0, ft.life);
+      ctx.globalAlpha = clamp(ft.life, 0, 1);
       ctx.fillStyle = ft.color;
       ctx.font = "700 12px Inter, sans-serif";
       ctx.textAlign = "center";
@@ -517,12 +821,123 @@
       ctx.restore();
     }
 
-    // Danger flash border when inside red zone or hit
+    // Top In-Canvas Status Bars (HSS cumulative warning + Lock/Penalty Toast)
+    drawTopOverlays();
+
+    // Red warning border flash
     if (game.dangerFlash > 0) {
       ctx.save();
-      ctx.strokeStyle = `rgba(220, 38, 38, ${game.dangerFlash * 0.7})`;
+      ctx.strokeStyle = `rgba(220, 38, 38, ${game.dangerFlash * 0.72})`;
       ctx.lineWidth = 8;
       ctx.strokeRect(4, 4, width - 8, height - 8);
+      ctx.restore();
+    }
+
+    ctx.restore();
+  }
+
+  function drawPillLabel(x, y, text, textColor, bgColor, borderColor) {
+    ctx.save();
+    ctx.font = "700 10px Inter, sans-serif";
+    const metrics = ctx.measureText(text);
+    const padX = 6;
+    const w = metrics.width + padX * 2;
+    const h = 16;
+    const rx = x - w / 2;
+    const ry = y - h / 2;
+    const r = 8;
+
+    ctx.fillStyle = bgColor;
+    ctx.strokeStyle = borderColor;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(rx + r, ry);
+    ctx.lineTo(rx + w - r, ry);
+    ctx.quadraticCurveTo(rx + w, ry, rx + w, ry + r);
+    ctx.lineTo(rx + w, ry + h - r);
+    ctx.quadraticCurveTo(rx + w, ry + h, rx + w - r, ry + h);
+    ctx.lineTo(rx + r, ry + h);
+    ctx.quadraticCurveTo(rx, ry + h, rx, ry + h - r);
+    ctx.lineTo(rx, ry + r);
+    ctx.quadraticCurveTo(rx, ry, rx + r, ry);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = textColor;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(text, x, y + 0.5);
+    ctx.restore();
+  }
+
+  function drawArenaBoundary() {
+    const outside = game.outsideArenaTime > 0;
+    ctx.save();
+    ctx.strokeStyle = outside ? "rgba(220, 38, 38, 0.75)" : "rgba(0, 82, 204, 0.28)";
+    ctx.lineWidth = outside ? 2 : 1.4;
+    ctx.setLineDash([7, 6]);
+    ctx.strokeRect(ARENA_INSET, ARENA_INSET, width - ARENA_INSET * 2, height - ARENA_INSET * 2);
+    ctx.setLineDash([]);
+
+    ctx.fillStyle = outside ? "#DC2626" : "rgba(71, 85, 105, 0.55)";
+    ctx.font = "700 9px Inter, sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillText(
+      outside ? `SINIR DIŞI (${game.outsideArenaTime.toFixed(1)}s)` : "UÇUŞ SAHASI SINIRI",
+      ARENA_INSET + 6,
+      ARENA_INSET - 6
+    );
+    ctx.restore();
+  }
+
+  function drawTopOverlays() {
+    let topY = ARENA_INSET + 14;
+
+    // HSS Cumulative Violation Warning Bar
+    if (game.hssViolationTime > 0.05) {
+      const barW = Math.min(200, width - 64);
+      const barX = (width - barW) / 2;
+      const pct = clamp(game.hssViolationTime / MAX_HSS_VIOLATION_SEC, 0, 1);
+
+      ctx.save();
+      ctx.fillStyle = "rgba(255, 255, 255, 0.92)";
+      ctx.strokeStyle = "#FECACA";
+      ctx.lineWidth = 1;
+      ctx.fillRect(barX - 8, topY - 8, barW + 16, 26);
+      ctx.strokeRect(barX - 8, topY - 8, barW + 16, 26);
+
+      ctx.fillStyle = "#B91C1C";
+      ctx.font = "700 9.5px Inter, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(
+        `HSS İHLALİ: ${game.hssViolationTime.toFixed(1)}s / ${MAX_HSS_VIOLATION_SEC.toFixed(1)}s`,
+        width / 2,
+        topY + 2
+      );
+
+      ctx.fillStyle = "#FEE2E2";
+      ctx.fillRect(barX, topY + 7, barW, 6);
+      ctx.fillStyle = "#DC2626";
+      ctx.fillRect(barX, topY + 7, barW * pct, 6);
+      ctx.restore();
+
+      topY += 32;
+    }
+
+    // Floating HUD Toast (e.g. KİLİTLENDİ: İTÜ ATA (+500))
+    if (game.hudToast) {
+      ctx.save();
+      ctx.globalAlpha = clamp(game.hudToast.life, 0, 1);
+      const isDanger = game.hudToast.color === "#DC2626";
+      drawPillLabel(
+        width / 2,
+        topY + 6,
+        game.hudToast.text,
+        game.hudToast.color,
+        isDanger ? "rgba(254, 242, 242, 0.96)" : "rgba(255, 255, 255, 0.96)",
+        isDanger ? "#FECACA" : "rgba(0, 82, 204, 0.3)"
+      );
       ctx.restore();
     }
   }
@@ -533,7 +948,7 @@
     const rx = px;
     const ry = game.player.y - 118;
 
-    const isLocking = game.rivals.some((r) => r.lockProgress > 0.05);
+    const isLocking = game.rivals.some((r) => !r.locked && r.lockProgress > 0.05);
     const coneColor = isLocking ? "rgba(5, 150, 105, 0.14)" : "rgba(0, 82, 204, 0.07)";
     const lineColor = isLocking ? "rgba(5, 150, 105, 0.55)" : "rgba(0, 82, 204, 0.25)";
 
@@ -546,7 +961,6 @@
     ctx.closePath();
     ctx.fill();
 
-    // Reticle ring
     ctx.strokeStyle = lineColor;
     ctx.lineWidth = 1.4;
     ctx.setLineDash([5, 5]);
@@ -555,7 +969,6 @@
     ctx.stroke();
     ctx.setLineDash([]);
 
-    // Reticle crosshair ticks
     ctx.beginPath();
     ctx.moveTo(rx - 32, ry);
     ctx.lineTo(rx - 22, ry);
@@ -569,30 +982,31 @@
     ctx.restore();
   }
 
-  function drawPlayerUav(x, y, bank) {
+  function drawPlayerUav(x, y, angle, scale) {
     ctx.save();
     ctx.translate(x, y);
-    ctx.rotate(bank);
+    ctx.scale(scale, scale);
+    ctx.rotate(angle);
 
     // Subtle shadow
     ctx.fillStyle = "rgba(15, 23, 42, 0.12)";
     ctx.beginPath();
-    ctx.moveTo(0, -18 + 5);
-    ctx.lineTo(22, 6 + 5);
-    ctx.lineTo(20, 10 + 5);
-    ctx.lineTo(4, 5 + 5);
-    ctx.lineTo(3, 16 + 5);
-    ctx.lineTo(10, 20 + 5);
-    ctx.lineTo(0, 17 + 5);
-    ctx.lineTo(-10, 20 + 5);
-    ctx.lineTo(-3, 16 + 5);
-    ctx.lineTo(-4, 5 + 5);
-    ctx.lineTo(-20, 10 + 5);
-    ctx.lineTo(-22, 6 + 5);
+    ctx.moveTo(0, -16);
+    ctx.lineTo(22, 11);
+    ctx.lineTo(20, 15);
+    ctx.lineTo(4, 10);
+    ctx.lineTo(3, 21);
+    ctx.lineTo(10, 25);
+    ctx.lineTo(0, 22);
+    ctx.lineTo(-10, 25);
+    ctx.lineTo(-3, 21);
+    ctx.lineTo(-4, 10);
+    ctx.lineTo(-20, 15);
+    ctx.lineTo(-22, 11);
     ctx.closePath();
     ctx.fill();
 
-    // Main swept fixed-wing body (AVES Aviation Blue)
+    // Main swept fixed-wing AVES body
     ctx.fillStyle = "#0052CC";
     ctx.beginPath();
     ctx.moveTo(0, -21);
@@ -614,7 +1028,7 @@
     ctx.closePath();
     ctx.fill();
 
-    // Nose & spine highlight
+    // Fuselage highlight
     ctx.fillStyle = "#00B4D8";
     ctx.beginPath();
     ctx.moveTo(0, -19);
@@ -625,14 +1039,19 @@
     ctx.fill();
 
     ctx.restore();
+
+    // Crisp AVES label floating cleanly above the player UAV
+    if (game.phase !== "crashing") {
+      drawPillLabel(x, y - 31, "AVES", "#0052CC", "rgba(255, 255, 255, 0.92)", "rgba(0, 82, 204, 0.35)");
+    }
   }
 
   function drawRival(r) {
     ctx.save();
     ctx.translate(r.x, r.y);
 
-    // Rival fixed-wing silhouette (flying downward)
-    ctx.fillStyle = "#334155";
+    // Muted gray if already locked ("VURULDU"), dark slate otherwise
+    ctx.fillStyle = r.locked ? "#94A3B8" : "#1E293B";
     ctx.beginPath();
     ctx.moveTo(0, 15);
     ctx.lineTo(3.5, 2);
@@ -651,22 +1070,55 @@
     ctx.closePath();
     ctx.fill();
 
-    // Lock-on ring around rival
-    if (r.lockProgress > 0.01) {
+    // Lock-on ring while tracking
+    if (!r.locked && r.lockProgress > 0.01) {
       const pct = clamp(r.lockProgress, 0, 1);
       ctx.strokeStyle = "rgba(0, 180, 216, 0.25)";
       ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.arc(0, 0, 23, 0, Math.PI * 2);
+      ctx.arc(0, 0, 22, 0, Math.PI * 2);
       ctx.stroke();
 
       ctx.strokeStyle = pct > 0.7 ? "#059669" : "#00B4D8";
       ctx.lineWidth = 3.2;
       ctx.beginPath();
-      ctx.arc(0, 0, 23, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * pct);
+      ctx.arc(0, 0, 22, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * pct);
       ctx.stroke();
     }
 
+    ctx.restore();
+
+    // Rival team name or "VURULDU" badge cleanly above the aircraft
+    if (r.locked) {
+      drawPillLabel(r.x, r.y - 26, "VURULDU", "#64748B", "rgba(241, 245, 249, 0.92)", "#CBD5E1");
+    } else {
+      drawPillLabel(r.x, r.y - 26, r.teamName, "#0F172A", "rgba(255, 255, 255, 0.88)", "#CBD5E1");
+    }
+  }
+
+  function drawCrashedRival(cr) {
+    ctx.save();
+    ctx.translate(cr.x, cr.y);
+    ctx.scale(cr.scale, cr.scale);
+    ctx.rotate(cr.angle);
+    ctx.fillStyle = "#475569";
+    ctx.beginPath();
+    ctx.moveTo(0, 15);
+    ctx.lineTo(3.5, 2);
+    ctx.lineTo(17, -5);
+    ctx.lineTo(15, -9);
+    ctx.lineTo(3, -3);
+    ctx.lineTo(2.5, -13);
+    ctx.lineTo(7, -16);
+    ctx.lineTo(0, -13);
+    ctx.lineTo(-7, -16);
+    ctx.lineTo(-2.5, -13);
+    ctx.lineTo(-3, -3);
+    ctx.lineTo(-15, -9);
+    ctx.lineTo(-17, -5);
+    ctx.lineTo(-3.5, 2);
+    ctx.closePath();
+    ctx.fill();
     ctx.restore();
   }
 
@@ -682,7 +1134,6 @@
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Inner expanding warning fill
       ctx.fillStyle = "rgba(220, 38, 38, 0.08)";
       ctx.beginPath();
       ctx.arc(z.x, z.y, z.radius * warnPct, 0, Math.PI * 2);
@@ -707,7 +1158,7 @@
       ctx.fillStyle = "#B91C1C";
       ctx.font = "700 10px Inter, sans-serif";
       ctx.textAlign = "center";
-      ctx.fillText("YASAKLI BÖLGE", z.x, z.y + 3);
+      ctx.fillText("HSS BÖLGESİ", z.x, z.y + 3);
     }
     ctx.restore();
   }
@@ -718,7 +1169,6 @@
     ctx.save();
     ctx.translate(q.x, q.y);
 
-    // Outer cyan pulse ring
     const ringR = half + 6 + Math.sin(q.pulse) * 2.5;
     ctx.strokeStyle = "rgba(0, 180, 216, 0.55)";
     ctx.lineWidth = 1.6;
@@ -726,14 +1176,12 @@
     ctx.arc(0, 0, ringR, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Crisp white square with blue border
     ctx.fillStyle = "#FFFFFF";
     ctx.strokeStyle = "#0052CC";
     ctx.lineWidth = 1.8;
     ctx.fillRect(-half, -half, s, s);
     ctx.strokeRect(-half, -half, s, s);
 
-    // Geometric QR finder squares
     ctx.fillStyle = "#0052CC";
     ctx.fillRect(-half + 4, -half + 4, 7, 7);
     ctx.fillRect(half - 11, -half + 4, 7, 7);
@@ -750,26 +1198,25 @@
     const rect = canvas.getBoundingClientRect();
     const x = clientX - rect.left;
     const y = clientY - rect.top - (isTouch ? 40 : 0);
-    game.player.targetX = clamp(x, 26, width - 26);
-    game.player.targetY = clamp(y, 54, height - 34);
+    game.player.targetX = clamp(x, 8, width - 8);
+    game.player.targetY = clamp(y, 12, height - 12);
   }
 
   canvas.addEventListener("pointerdown", (e) => {
-    if (!game.running) return;
+    if (game.phase !== "playing") return;
     e.preventDefault();
     game.pointerActive = true;
     setPointerTarget(e.clientX, e.clientY, e.pointerType === "touch");
   });
 
   canvas.addEventListener("pointermove", (e) => {
-    if (!game.running) return;
+    if (game.phase !== "playing") return;
     if (e.pointerType === "touch") {
       e.preventDefault();
       if (game.pointerActive) {
         setPointerTarget(e.clientX, e.clientY, true);
       }
     } else {
-      // Desktop mouse smoothly steers UAV
       setPointerTarget(e.clientX, e.clientY, false);
     }
   });
@@ -779,7 +1226,7 @@
   });
 
   window.addEventListener("keydown", (e) => {
-    if (!game.activeTab || !game.running) return;
+    if (!game.activeTab || game.phase !== "playing") return;
     if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") {
       game.keys.left = true;
       e.preventDefault();
@@ -812,7 +1259,7 @@
     if (isGame) {
       requestAnimationFrame(() => {
         resizeCanvas();
-        if (game.running) {
+        if (game.phase === "playing" || game.phase === "crashing") {
           game.lastTime = performance.now();
           scheduleNextFrame();
         }
@@ -825,7 +1272,7 @@
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) {
       stopLoop();
-    } else if (game.activeTab && game.running) {
+    } else if (game.activeTab && (game.phase === "playing" || game.phase === "crashing")) {
       game.lastTime = performance.now();
       scheduleNextFrame();
     }
