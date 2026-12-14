@@ -85,7 +85,8 @@ async def lifespan(_app: FastAPI):
     migrate_legacy_knowledge_json()
     knowledge_items = team_db.list_knowledge()
     rag_engine.set_team_knowledge(knowledge_items)
-    logger.info("Takım hafızası SQLite'tan yüklendi: %d kayıt.", len(knowledge_items))
+    db_kind = "PostgreSQL" if team_db.is_postgres else "SQLite"
+    logger.info("Takım hafızası (%s) yüklendi: %d kayıt.", db_kind, len(knowledge_items))
     initial_pdf = find_initial_pdf()
     if initial_pdf:
         try:
@@ -164,6 +165,11 @@ def _sanitize_filename(filename: str) -> str:
     if not safe.lower().endswith(".pdf"):
         safe += ".pdf"
     return safe or "sartname.pdf"
+
+
+@app.get("/health")
+async def health():
+    return {"status": "ok"}
 
 
 @app.get("/api/status")

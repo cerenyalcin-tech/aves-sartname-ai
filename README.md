@@ -5,7 +5,7 @@ TEKNOFEST 2027 Savaşan İHA yarışmasına hazırlanan AVES İHA Takımı için
 ## Özellikler
 
 - **Şartname Asistanı (`Şartname AI`):** Yüklü şartname PDF'ini sayfa numaralarıyla indeksler. Soruları `[Sayfa X]` kaynak rozetleriyle yanıtlar; rozetlere tıklandığında ilgili şartname sayfası açılır. Tek tıkla genel özet ve modül bazlı soru-cevap (`Beni Bilgilendir`) akışı içerir.
-- **Kalıcı Ekip Hafızası (`AI'ya Öğret`):** Şartnamede yer almayan saha kuralları ve mail grubu güncellemeleri SQLite veritabanına kaydedilir. Asistan her sorguda hem resmi PDF'i hem ekip notlarını kontrol eder ve ekip bilgisini öğreten üyenin adıyla (`[Ekip Notu — İsim]`) belirtir.
+- **Kalıcı Ekip Hafızası (`AI'ya Öğret`):** Şartnamede yer almayan saha kuralları ve mail grubu güncellemeleri veritabanına kaydedilir. Asistan her sorguda hem resmi PDF'i hem ekip notlarını kontrol eder ve ekip bilgisini öğreten üyenin adıyla (`[Ekip Notu — İsim]`) belirtir.
 - **Gerçek Zamanlı Takım Sohbeti (`Team Chat`):** Kullanıcı adı ve şifreyle (`bcrypt` + `HttpOnly` oturum çerezi) giriş yapılan ortak takım odası. WebSocket üzerinden anlık mesajlaşma, bağlantı kopmasında otomatik polling yedeği ve kalıcı mesaj geçmişi sunar.
 - **Uçuş Testi:** HTML5 Canvas üzerinde çalışan 60 FPS İHA uçuş simülasyonu. Hedef kilitlenme, Kamikaze QR, HSS ve uçuş sınırı ihlal cezaları, çarpışma fiziği ile kullanıcı adlı en yüksek skor kaydını destekler.
 - **Mobil Öncelikli PWA:** `manifest.json` ve Network-First çalışan Service Worker (`sw.js`) ile telefonlarda ana ekrana eklenerek kullanılabilir.
@@ -14,9 +14,9 @@ TEKNOFEST 2027 Savaşan İHA yarışmasına hazırlanan AVES İHA Takımı için
 
 - **Backend:** Python 3.12, FastAPI, Uvicorn, WebSockets
 - **AI & Doküman İşleme:** Google GenAI SDK (`gemini-3.5-flash-lite`, `gemini-embedding-001`), PyMuPDF (`pymupdf`), NumPy (kosinüs benzerliği + Türkçe anahtar kelime hibrit arama)
-- **Veritabanı & Güvenlik:** SQLite (WAL modu), `bcrypt`, `HttpOnly` / `SameSite=Lax` oturum çerezleri, istek hız sınırlama (rate limiting)
+- **Veritabanı & Güvenlik:** PostgreSQL (`DATABASE_URL`, `psycopg`) / yerel geliştirme için otomatik SQLite (WAL modu) yedeği, `bcrypt`, `HttpOnly` / `SameSite=Lax` oturum çerezleri, istek hız sınırlama (rate limiting)
 - **Frontend & PWA:** Vanilla JavaScript, HTML5 Canvas, CSS3, Service Worker, Web App Manifest
-- **Dağıtım:** Render.com (`render.yaml`)
+- **Dağıtım:** Render.com (`render.yaml`), keep-alive için `GET /health` endpoint'i
 
 ## Kurulum
 
@@ -28,7 +28,7 @@ python -m venv .venv
 pip install -r requirements.txt
 ```
 
-Ortam değişkenleri dosyasını oluşturun ve `GEMINI_API_KEY` değerini ekleyin:
+Ortam değişkenleri dosyasını oluşturun ve `GEMINI_API_KEY` değerini ekleyin (üretim ortamında kalıcı PostgreSQL için opsiyonel olarak `DATABASE_URL` tanımlanabilir; boş bırakıldığında yerel SQLite kullanılır):
 
 ```powershell
 Copy-Item .env.example .env
